@@ -28,6 +28,9 @@ export const createInjectorError = (
 // Injector Interface
 // =============================================================================
 
+// Account-bound injectors supply the owner before validating the stored event.
+type InjectorInput<E> = E extends { accountId: ParticipantId } ? Omit<E, "accountId"> : E;
+
 /**
  * Injector provides type-safe, validated writes to the event store.
  *
@@ -44,7 +47,7 @@ export interface Injector<TEvent extends StorableEvent> {
   readonly scope: Scope;
 
   /** Append a single event after validation. */
-  readonly append: (event: TEvent) => Effect.Effect<void, InjectorError>;
+  readonly append: (event: InjectorInput<TEvent>) => Effect.Effect<void, InjectorError>;
 }
 
 // =============================================================================
