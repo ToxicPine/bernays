@@ -5,7 +5,7 @@
 // can import these without creating a circular dependency through mod.ts.
 
 import { Context, Effect, Stream } from "effect";
-import { z } from "@zod/zod";
+import { z } from "zod";
 import { type Scope, Scope as makeScope } from "$/core/branded.ts";
 import { EventId } from "$/core/branded.ts";
 

@@ -7,7 +7,8 @@
 // Validated with Zod at load time — parse errors surface immediately with
 // clear messages about what's missing.
 
-import { z } from "@zod/zod";
+import { readFileSync } from "node:fs";
+import { z } from "zod";
 
 // =============================================================================
 // Schemas
@@ -59,13 +60,13 @@ const PARAMS_FILE = ".linkedin-test-params.json";
 /** Read and parse a JSON file. Throws with a clear message if not found. */
 const readJsonFile = (path: string): Record<string, unknown> => {
   try {
-    return JSON.parse(Deno.readTextFileSync(path));
+    return JSON.parse(readFileSync(path, "utf8"));
   } catch (err) {
-    if (err instanceof Deno.errors.NotFound) {
+    if (err instanceof Error && "code" in err && err.code === "ENOENT") {
       throw new Error(
         `Required file not found: ${path}\n` +
           (path === COOKIES_FILE
-            ? "Run: deno run -A tests/scripts/linkedin-auth.ts"
+            ? "Run: bun tests/scripts/linkedin-auth.ts"
             : "Create it with your test account values — see LINKEDIN_TESTING.md"),
       );
     }

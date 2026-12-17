@@ -1,7 +1,9 @@
 // tests/e2e/browserbase_test.ts
 // Full E2E test: PostgreSQL + Browserbase CDP
 
-import { assertGreaterOrEqual } from "@std/assert";
+import { afterAll, beforeAll, test } from "bun:test";
+import { step } from "../lib/step.ts";
+import assert from "node:assert/strict";
 import { Effect, Layer } from "effect";
 import {
   cleanupTestData,
@@ -11,7 +13,7 @@ import {
   type TestSession,
   validateBrowserbase,
   validateDatabase,
-} from "$/lib/mod.ts";
+} from "../lib/mod.ts";
 import {
   type ConfigStoreService,
   createPostgresConfigStore,
@@ -58,7 +60,7 @@ interface Context {
 
 let ctx: Context | undefined;
 
-Deno.test.beforeAll(async () => {
+beforeAll(async () => {
   const config = await loadConfig();
   await validateDatabase(config.databaseUrl);
   await validateBrowserbase(
@@ -111,27 +113,25 @@ Deno.test.beforeAll(async () => {
   };
 });
 
-Deno.test.afterAll(async () => {
+afterAll(async () => {
   if (ctx?.session) {
     await ctx.session.close();
   }
-  if (Deno.args.includes("--cleanup") && ctx?.config) {
+  if (Bun.argv.slice(2).includes("--cleanup") && ctx?.config) {
     await cleanupTestData(ctx.config.databaseUrl);
   }
   await ctx?.eventStoreRuntime.dispose();
   ctx = undefined;
 });
 
-Deno.test({
-  name: "browserbase: full e2e flow",
-  sanitizeResources: false,
-  sanitizeOps: false,
-  fn: async (t) => {
+test(
+  "browserbase: full e2e flow",
+  async () => {
     if (!ctx) {
       throw new Error("Context not initialized - check beforeAll errors");
     }
 
-    await t.step("create session and verify CDP connectivity", async () => {
+    await step("create session and verify CDP connectivity", async () => {
       ctx!.session = await createSession(ctx!.config);
       console.log(`Session created: ${ctx!.session.sessionId}`);
       console.log(`CDP URL: ${ctx!.session.cdpUrl}`);
@@ -148,14 +148,14 @@ Deno.test({
       console.log(`Page title: ${title}`);
     });
 
-    await t.step("verify postgres connectivity", async () => {
+    await step("verify postgres connectivity", async () => {
       const events = await Effect.runPromise(
         ctx!.eventStore.fetch({ type: "all" }),
       );
       console.log(`Events in DB: ${events.length}`);
     });
 
-    await t.step("launch browser via pool", async () => {
+    await step("launch browser via pool", async () => {
       const configId = BrowserConfigId(TEST_BROWSER_ID);
       const session = await Effect.runPromise(
         ctx!.browserPool.launch(configId),
@@ -168,7 +168,7 @@ Deno.test({
       console.log(`Browser running: ${running}`);
     });
 
-    await t.step("run sockpuppet", async () => {
+    await step("run sockpuppet", async () => {
       const actions = makeLinkedInActions(ctx!.browserPool, ctx!.account);
       const platformLayer = makePlatformLayer(
         LinkedInPlatform,
@@ -204,10 +204,10 @@ Deno.test({
       console.log(
         `Sockpuppet result: ${result.threads} threads, ${result.entries} journal entries`,
       );
-      assertGreaterOrEqual(result.entries, 1);
+      assert(result.entries >= 1);
     });
 
-    await t.step("stop browser via pool", async () => {
+    await step("stop browser via pool", async () => {
       const configId = BrowserConfigId(TEST_BROWSER_ID);
       await Effect.runPromise(
         ctx!.browserPool.stop(configId).pipe(
@@ -216,11 +216,12 @@ Deno.test({
       );
     });
 
-    await t.step("close session", async () => {
+    await step("close session", async () => {
       if (ctx?.session) {
         await ctx.session.close();
         ctx.session = undefined;
       }
     });
   },
-});
+  120_000,
+);

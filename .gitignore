@@ -7,9 +7,6 @@ secret-sauce/
 # build artifacts
 .build/
 
-# Deno cache
-.deno/
-
 # deployment artifacts
 .deploy/
 

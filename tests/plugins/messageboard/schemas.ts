@@ -1,7 +1,7 @@
 // tests/plugins/messageboard/schemas.ts
 // Event schemas for the messageboard test plugin.
 
-import { z } from "@zod/zod";
+import { z } from "zod";
 import {
   CanonicalId,
   CorrelationId,

@@ -48,9 +48,9 @@ if (import.meta.main) {
   main().catch((err) => {
     if (err instanceof Error && err.name === "Interrupted") {
       tty.info("Interrupted.");
-      Deno.exit(0);
+      process.exit(0);
     }
     tty.error("Fatal:", err instanceof Error ? err.message : String(err));
-    Deno.exit(1);
+    process.exit(1);
   });
 }

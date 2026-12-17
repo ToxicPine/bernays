@@ -1,0 +1,17 @@
+{
+  "name": "@bernays/plugins",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./linkedin": "./linkedin/mod.ts",
+    "./linkedindojo": "./linkedindojo/mod.ts"
+  },
+  "dependencies": {
+    "@bernays/server": "workspace:*",
+    "effect": "catalog:",
+    "playwright": "catalog:",
+    "postgres": "catalog:",
+    "zod": "catalog:"
+  }
+}

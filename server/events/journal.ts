@@ -1,7 +1,7 @@
 // src/events/journal.ts
 // Journal events - sockpuppet decision/action log
 
-import { z } from "@zod/zod";
+import { z } from "zod";
 import { CorrelationMetadataSchema } from "./metadata.ts";
 import { ParticipantIdFromString, Scope, ThreadId } from "$/core/mod.ts";
 

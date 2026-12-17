@@ -1,0 +1,15 @@
+{
+  "name": "@bernays/agents",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": "./src/main.ts",
+  "scripts": {
+    "dev": "bun src/main.ts"
+  },
+  "dependencies": {
+    "@bernays/plugins": "workspace:*",
+    "@bernays/server": "workspace:*",
+    "effect": "catalog:"
+  }
+}

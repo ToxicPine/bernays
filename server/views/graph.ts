@@ -9,7 +9,7 @@
 // - Generic types allow full type preservation at the platform level
 // - Thread identity = canonicalId of the root anchor message
 
-import { z } from "@zod/zod";
+import { z } from "zod";
 import {
   CanonicalId,
   type CanonicalId as CanonicalIdType,

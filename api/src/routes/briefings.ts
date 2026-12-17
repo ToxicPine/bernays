@@ -11,8 +11,8 @@ import { Effect } from "effect";
 import { AgentId, BRIEFING_SCOPE } from "@bernays/server/core";
 import { type BriefingEvent } from "@bernays/server/events";
 import { deriveBriefings, getBriefing } from "@bernays/server/briefing";
-import type { ServerContext } from "$/context.ts";
-import { ErrorSchema } from "$/schemas.ts";
+import type { ServerContext } from "../context.ts";
+import { ErrorSchema } from "../schemas.ts";
 
 // =============================================================================
 // Schemas

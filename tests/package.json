@@ -1,0 +1,16 @@
+{
+  "name": "@bernays/tests",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": "./lib/mod.ts",
+  "dependencies": {
+    "@bernays/plugins": "workspace:*",
+    "@bernays/server": "workspace:*",
+    "@browserbasehq/sdk": "catalog:",
+    "effect": "catalog:",
+    "playwright": "catalog:",
+    "postgres": "catalog:",
+    "zod": "catalog:"
+  }
+}

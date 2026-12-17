@@ -2,7 +2,7 @@
 // Core framework events - produced by master process
 // All events have scope: "core"
 
-import { z } from "@zod/zod";
+import { z } from "zod";
 import { CorrelationMetadataSchema } from "./metadata.ts";
 import { CORE_SCOPE } from "$/core/scope.ts";
 

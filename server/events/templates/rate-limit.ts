@@ -1,7 +1,7 @@
 // src/events/templates/rate-limit.ts
 // Rate limit observation event template
 
-import { z } from "@zod/zod";
+import { z } from "zod";
 import {
   BrowserConfigId,
   type BrowserConfigId as BrowserConfigIdType,

@@ -1,0 +1,24 @@
+{
+  "name": "@bernays/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./core": "./core/mod.ts",
+    "./events": "./events/mod.ts",
+    "./intents": "./intents/mod.ts",
+    "./store": "./store/mod.ts",
+    "./browsers": "./browsers/mod.ts",
+    "./platforms": "./platforms/mod.ts",
+    "./views": "./views/mod.ts",
+    "./projections": "./projections/mod.ts",
+    "./runtime": "./runtime/mod.ts",
+    "./briefing": "./briefing/mod.ts"
+  },
+  "dependencies": {
+    "@browserbasehq/sdk": "catalog:",
+    "effect": "catalog:",
+    "postgres": "catalog:",
+    "zod": "catalog:"
+  }
+}

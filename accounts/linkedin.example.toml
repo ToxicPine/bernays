@@ -10,7 +10,7 @@
 #   extractedAt  - ISO timestamp when credentials were captured (metadata)
 #   browserBindings - Which browser configs this account uses
 #
-# Credentials can be exported via: deno run -A tests/scripts/linkedin-auth.ts
+# Credentials can be exported via: bun tests/scripts/linkedin-auth.ts
 # Then copy li_at, JSESSIONID, extractedAt into this file.
 #
 # Dynamic platform state (display name, connection count, rate limits) is

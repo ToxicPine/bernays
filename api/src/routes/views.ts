@@ -13,7 +13,7 @@ import {
   Scope as makeScope,
   ThreadId,
 } from "@bernays/server/core";
-import type { ServerContext } from "$/context.ts";
+import type { ServerContext } from "../context.ts";
 import {
   AccountListResponseSchema,
   AccountResponseSchema,
@@ -22,7 +22,7 @@ import {
   ErrorSchema,
   InboxResponseSchema,
   ThreadResponseSchema,
-} from "$/schemas.ts";
+} from "../schemas.ts";
 
 // =============================================================================
 // Serialization — domain → wire via Zod .parse()

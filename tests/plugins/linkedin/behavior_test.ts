@@ -9,7 +9,8 @@
 // LinkedInEventSchema.parse() so Zod transforms produce real branded types.
 // No `as unknown as` casts needed.
 
-import { assertEquals, assertExists } from "@std/assert";
+import { test } from "bun:test";
+import assert from "node:assert/strict";
 import {
   BrowserConfigId,
   CanonicalId,
@@ -71,17 +72,17 @@ const foldEvents = (events: LinkedInEvent[]): LinkedInPluginState => {
 // Auth Events
 // =============================================================================
 
-Deno.test("behavior: emptyState creates valid initial state", () => {
+test("behavior: emptyState creates valid initial state", () => {
   const state = linkedInBehavior.emptyState();
-  assertEquals(state.graph.nodes.size, 0);
-  assertEquals(state.pendingInvitations.size, 0);
-  assertEquals(state.weeklyInviteTimestamps.length, 0);
-  assertEquals(state.browserStatus.size, 0);
-  assertEquals(state.contacts.size, 0);
-  assertEquals(state.lastSyncedAt, undefined);
+  assert.deepEqual(state.graph.nodes.size, 0);
+  assert.deepEqual(state.pendingInvitations.size, 0);
+  assert.deepEqual(state.weeklyInviteTimestamps.length, 0);
+  assert.deepEqual(state.browserStatus.size, 0);
+  assert.deepEqual(state.contacts.size, 0);
+  assert.deepEqual(state.lastSyncedAt, undefined);
 });
 
-Deno.test("behavior: AuthObserved sets browser auth status", () => {
+test("behavior: AuthObserved sets browser auth status", () => {
   const event = parse({
     ...rawBase(),
     type: "AuthObserved",
@@ -92,12 +93,12 @@ Deno.test("behavior: AuthObserved sets browser auth status", () => {
 
   const state = foldEvents([event]);
   const bs = state.browserStatus.get(BrowserConfigId(CONFIG_ID));
-  assertExists(bs);
-  assertEquals(bs.authStatus, "authenticated");
-  assertEquals(bs.challengeType, undefined);
+  assert(bs != null);
+  assert.deepEqual(bs.authStatus, "authenticated");
+  assert.deepEqual(bs.challengeType, undefined);
 });
 
-Deno.test("behavior: AuthObserved with challenged status sets challengeType", () => {
+test("behavior: AuthObserved with challenged status sets challengeType", () => {
   const event = parse({
     ...rawBase(),
     type: "AuthObserved",
@@ -109,12 +110,12 @@ Deno.test("behavior: AuthObserved with challenged status sets challengeType", ()
 
   const state = foldEvents([event]);
   const bs = state.browserStatus.get(BrowserConfigId(CONFIG_ID));
-  assertExists(bs);
-  assertEquals(bs.authStatus, "challenged");
-  assertEquals(bs.challengeType, "phone");
+  assert(bs != null);
+  assert.deepEqual(bs.authStatus, "challenged");
+  assert.deepEqual(bs.challengeType, "phone");
 });
 
-Deno.test("behavior: AuthObserved clears challengeType when not challenged", () => {
+test("behavior: AuthObserved clears challengeType when not challenged", () => {
   const challenged = parse({
     ...rawBase(),
     type: "AuthObserved",
@@ -134,16 +135,16 @@ Deno.test("behavior: AuthObserved clears challengeType when not challenged", () 
 
   const state = foldEvents([challenged, authenticated]);
   const bs = state.browserStatus.get(BrowserConfigId(CONFIG_ID));
-  assertExists(bs);
-  assertEquals(bs.authStatus, "authenticated");
-  assertEquals(bs.challengeType, undefined);
+  assert(bs != null);
+  assert.deepEqual(bs.authStatus, "authenticated");
+  assert.deepEqual(bs.challengeType, undefined);
 });
 
 // =============================================================================
 // Message Events
 // =============================================================================
 
-Deno.test("behavior: AnchorMessageObserved creates thread and tracks contacts", () => {
+test("behavior: AnchorMessageObserved creates thread and tracks contacts", () => {
   const event = parse({
     ...rawBase(),
     type: "AnchorMessageObserved",
@@ -163,18 +164,18 @@ Deno.test("behavior: AnchorMessageObserved creates thread and tracks contacts", 
   const selfContact = state.contacts.get(
     ParticipantId("linkedin", "self-user"),
   );
-  assertExists(selfContact);
-  assertEquals(selfContact.connectionDegree, "1st");
+  assert(selfContact != null);
+  assert.deepEqual(selfContact.connectionDegree, "1st");
 
   const otherContact = state.contacts.get(
     ParticipantId("linkedin", "other-user"),
   );
-  assertExists(otherContact);
-  assertEquals(otherContact.connectionDegree, "1st");
-  assertExists(otherContact.lastInteraction);
+  assert(otherContact != null);
+  assert.deepEqual(otherContact.connectionDegree, "1st");
+  assert(otherContact.lastInteraction != null);
 });
 
-Deno.test("behavior: MessageObserved tracks reply directionality", () => {
+test("behavior: MessageObserved tracks reply directionality", () => {
   const anchor = parse({
     ...rawBase(),
     type: "AnchorMessageObserved",
@@ -203,12 +204,12 @@ Deno.test("behavior: MessageObserved tracks reply directionality", () => {
   const otherContact = state.contacts.get(
     ParticipantId("linkedin", "other-user"),
   );
-  assertExists(otherContact);
-  assertEquals(otherContact.hasReplied, true);
-  assertExists(otherContact.lastReplyAt);
+  assert(otherContact != null);
+  assert.deepEqual(otherContact.hasReplied, true);
+  assert(otherContact.lastReplyAt != null);
 });
 
-Deno.test("behavior: materializeInbox returns threads with metadata", () => {
+test("behavior: materializeInbox returns threads with metadata", () => {
   const anchor = parse({
     ...rawBase(),
     type: "AnchorMessageObserved",
@@ -228,19 +229,19 @@ Deno.test("behavior: materializeInbox returns threads with metadata", () => {
     ParticipantId("linkedin", "self-user"),
   );
 
-  assertEquals(Object.keys(inbox.byThreadId).length, 1);
-  assertEquals(inbox.pendingInvitations, 0);
-  assertEquals(inbox.weeklyInvitesRemaining, 100);
-  assertExists(inbox.syncedAt);
+  assert.deepEqual(Object.keys(inbox.byThreadId).length, 1);
+  assert.deepEqual(inbox.pendingInvitations, 0);
+  assert.deepEqual(inbox.weeklyInvitesRemaining, 100);
+  assert(inbox.syncedAt != null);
 
   // The thread should have 1 unread message (from OTHER, not SELF)
   const meta = inbox.byThreadId[CanonicalId("msg-1")];
-  assertExists(meta);
-  assertEquals(meta.unreadCount, 1);
-  assertEquals(meta.isSponsored, false);
+  assert(meta != null);
+  assert.deepEqual(meta.unreadCount, 1);
+  assert.deepEqual(meta.isSponsored, false);
 });
 
-Deno.test("behavior: materializeThread returns messages in order", () => {
+test("behavior: materializeThread returns messages in order", () => {
   const ts1 = "2026-01-01T00:00:00.000Z";
   const ts2 = "2026-01-01T00:01:00.000Z";
 
@@ -274,18 +275,18 @@ Deno.test("behavior: materializeThread returns messages in order", () => {
     state,
     ThreadId(CanonicalId("msg-1")),
   );
-  assertExists(thread);
-  assertEquals(thread.messages.length, 2);
-  assertEquals(thread.messages[0].content, "First");
-  assertEquals(thread.messages[1].content, "Second");
-  assertEquals(thread.participants.length, 2);
+  assert(thread != null);
+  assert.deepEqual(thread.messages.length, 2);
+  assert.deepEqual(thread.messages[0].content, "First");
+  assert.deepEqual(thread.messages[1].content, "Second");
+  assert.deepEqual(thread.participants.length, 2);
 });
 
 // =============================================================================
 // Connection Events
 // =============================================================================
 
-Deno.test("behavior: ConnectionRequestSent tracks invitation and weekly count", () => {
+test("behavior: ConnectionRequestSent tracks invitation and weekly count", () => {
   const event = parse({
     ...rawBase(),
     type: "ConnectionRequestSent",
@@ -296,17 +297,17 @@ Deno.test("behavior: ConnectionRequestSent tracks invitation and weekly count", 
   const state = foldEvents([event]);
 
   const inv = state.pendingInvitations.get("target-1");
-  assertExists(inv);
-  assertEquals(inv.status, "pending");
-  assertEquals(state.weeklyInviteTimestamps.length, 1);
+  assert(inv != null);
+  assert.deepEqual(inv.status, "pending");
+  assert.deepEqual(state.weeklyInviteTimestamps.length, 1);
 
   // Contact should be marked as "out"
   const contact = state.contacts.get("target-1");
-  assertExists(contact);
-  assertEquals(contact.connectionDegree, "out");
+  assert(contact != null);
+  assert.deepEqual(contact.connectionDegree, "out");
 });
 
-Deno.test("behavior: ConnectionAccepted updates invitation and contact", () => {
+test("behavior: ConnectionAccepted updates invitation and contact", () => {
   const sent = parse({
     ...rawBase(),
     type: "ConnectionRequestSent",
@@ -323,16 +324,16 @@ Deno.test("behavior: ConnectionAccepted updates invitation and contact", () => {
   const state = foldEvents([sent, accepted]);
 
   const inv = state.pendingInvitations.get("target-1");
-  assertExists(inv);
-  assertEquals(inv.status, "accepted");
-  assertEquals(inv.invitationId, "inv-1");
+  assert(inv != null);
+  assert.deepEqual(inv.status, "accepted");
+  assert.deepEqual(inv.invitationId, "inv-1");
 
   const contact = state.contacts.get("target-1");
-  assertExists(contact);
-  assertEquals(contact.connectionDegree, "1st");
+  assert(contact != null);
+  assert.deepEqual(contact.connectionDegree, "1st");
 });
 
-Deno.test("behavior: InvitationWithdrawn marks invitation as withdrawn", () => {
+test("behavior: InvitationWithdrawn marks invitation as withdrawn", () => {
   const sent = parse({
     ...rawBase(),
     type: "ConnectionRequestSent",
@@ -349,11 +350,11 @@ Deno.test("behavior: InvitationWithdrawn marks invitation as withdrawn", () => {
   const state = foldEvents([sent, withdrawn]);
 
   const inv = state.pendingInvitations.get("target-1");
-  assertExists(inv);
-  assertEquals(inv.status, "withdrawn");
+  assert(inv != null);
+  assert.deepEqual(inv.status, "withdrawn");
 });
 
-Deno.test("behavior: materializeInbox counts pending invitations correctly", () => {
+test("behavior: materializeInbox counts pending invitations correctly", () => {
   const events = [
     parse({ ...rawBase(), type: "ConnectionRequestSent", targetUserId: "t1" }),
     parse({ ...rawBase(), type: "ConnectionRequestSent", targetUserId: "t2" }),
@@ -379,12 +380,12 @@ Deno.test("behavior: materializeInbox counts pending invitations correctly", () 
   );
 
   // Only t3 is still pending
-  assertEquals(inbox.pendingInvitations, 1);
+  assert.deepEqual(inbox.pendingInvitations, 1);
   // 3 sent this week
-  assertEquals(inbox.weeklyInvitesRemaining, 97);
+  assert.deepEqual(inbox.weeklyInvitesRemaining, 97);
 });
 
-Deno.test("behavior: weekly invite tracking respects 7-day window", () => {
+test("behavior: weekly invite tracking respects 7-day window", () => {
   const eightDaysAgo = new Date();
   eightDaysAgo.setDate(eightDaysAgo.getDate() - 8);
 
@@ -407,14 +408,14 @@ Deno.test("behavior: weekly invite tracking respects 7-day window", () => {
   );
 
   // Only the recent event counts
-  assertEquals(inbox.weeklyInvitesRemaining, 99);
+  assert.deepEqual(inbox.weeklyInvitesRemaining, 99);
 });
 
 // =============================================================================
 // Restriction Events
 // =============================================================================
 
-Deno.test("behavior: RestrictionObserved sets restriction on browser", () => {
+test("behavior: RestrictionObserved sets restriction on browser", () => {
   const futureDate = new Date(Date.now() + 3600000).toISOString();
 
   const event = parse({
@@ -427,12 +428,12 @@ Deno.test("behavior: RestrictionObserved sets restriction on browser", () => {
 
   const state = foldEvents([event]);
   const bs = state.browserStatus.get(BrowserConfigId(CONFIG_ID));
-  assertExists(bs);
-  assertEquals(bs.restrictions.size, 1);
-  assertEquals(bs.restrictions.get("desktop_connect_restricted"), futureDate);
+  assert(bs != null);
+  assert.deepEqual(bs.restrictions.size, 1);
+  assert.deepEqual(bs.restrictions.get("desktop_connect_restricted"), futureDate);
 });
 
-Deno.test("behavior: RestrictionCleared removes restriction", () => {
+test("behavior: RestrictionCleared removes restriction", () => {
   const futureDate = new Date(Date.now() + 3600000).toISOString();
 
   const observed = parse({
@@ -452,11 +453,11 @@ Deno.test("behavior: RestrictionCleared removes restriction", () => {
 
   const state = foldEvents([observed, cleared]);
   const bs = state.browserStatus.get(BrowserConfigId(CONFIG_ID));
-  assertExists(bs);
-  assertEquals(bs.restrictions.size, 0);
+  assert(bs != null);
+  assert.deepEqual(bs.restrictions.size, 0);
 });
 
-Deno.test("behavior: materializeBrowsers shows restrictions", () => {
+test("behavior: materializeBrowsers shows restrictions", () => {
   const futureDate = new Date(Date.now() + 3600000).toISOString();
 
   const auth = parse({
@@ -482,18 +483,18 @@ Deno.test("behavior: materializeBrowsers shows restrictions", () => {
     new Set([BrowserConfigId(CONFIG_ID)]),
   );
 
-  assertEquals(browsers.length, 1);
+  assert.deepEqual(browsers.length, 1);
   const browser = browsers[0];
-  assertEquals(browser.authStatus, "authenticated");
-  assertEquals(browser.isRunning, true);
-  assertExists(browser.restrictions["desktop_connect_restricted"]);
+  assert.deepEqual(browser.authStatus, "authenticated");
+  assert.deepEqual(browser.isRunning, true);
+  assert(browser.restrictions["desktop_connect_restricted"] != null);
 });
 
 // =============================================================================
 // Browser Materialization (Discriminated Union)
 // =============================================================================
 
-Deno.test("behavior: materializeBrowsers returns authenticated with profileViewingMode", () => {
+test("behavior: materializeBrowsers returns authenticated with profileViewingMode", () => {
   const event = parse({
     ...rawBase(),
     type: "AuthObserved",
@@ -509,15 +510,15 @@ Deno.test("behavior: materializeBrowsers returns authenticated with profileViewi
     new Set([BrowserConfigId(CONFIG_ID)]),
   );
 
-  assertEquals(browsers.length, 1);
+  assert.deepEqual(browsers.length, 1);
   const browser = browsers[0];
-  assertEquals(browser.authStatus, "authenticated");
+  assert.deepEqual(browser.authStatus, "authenticated");
   if (browser.authStatus === "authenticated") {
-    assertExists(browser.profileViewingMode);
+    assert(browser.profileViewingMode != null);
   }
 });
 
-Deno.test("behavior: materializeBrowsers returns challenged with challengeType", () => {
+test("behavior: materializeBrowsers returns challenged with challengeType", () => {
   const event = parse({
     ...rawBase(),
     type: "AuthObserved",
@@ -534,15 +535,15 @@ Deno.test("behavior: materializeBrowsers returns challenged with challengeType",
     new Set([BrowserConfigId(CONFIG_ID)]),
   );
 
-  assertEquals(browsers.length, 1);
+  assert.deepEqual(browsers.length, 1);
   const browser = browsers[0];
-  assertEquals(browser.authStatus, "challenged");
+  assert.deepEqual(browser.authStatus, "challenged");
   if (browser.authStatus === "challenged") {
-    assertEquals(browser.challengeType, "email");
+    assert.deepEqual(browser.challengeType, "email");
   }
 });
 
-Deno.test("behavior: materializeBrowsers returns unknown for unobserved browser", () => {
+test("behavior: materializeBrowsers returns unknown for unobserved browser", () => {
   const state = linkedInBehavior.emptyState();
   const browsers = linkedInBehavior.materializeBrowsers(
     state,
@@ -550,15 +551,15 @@ Deno.test("behavior: materializeBrowsers returns unknown for unobserved browser"
     new Set([BrowserConfigId(CONFIG_ID)]),
   );
 
-  assertEquals(browsers.length, 1);
-  assertEquals(browsers[0].authStatus, "unknown");
+  assert.deepEqual(browsers.length, 1);
+  assert.deepEqual(browsers[0].authStatus, "unknown");
 });
 
 // =============================================================================
 // Profile Events
 // =============================================================================
 
-Deno.test("behavior: ProfileViewed tracks contact with profileUrl", () => {
+test("behavior: ProfileViewed tracks contact with profileUrl", () => {
   const event = parse({
     ...rawBase(),
     type: "ProfileViewed",
@@ -570,12 +571,12 @@ Deno.test("behavior: ProfileViewed tracks contact with profileUrl", () => {
 
   const state = foldEvents([event]);
   const contact = state.contacts.get("target-1");
-  assertExists(contact);
-  assertEquals(contact.profileUrl, "https://linkedin.com/in/target");
-  assertExists(contact.lastInteraction);
+  assert(contact != null);
+  assert.deepEqual(contact.profileUrl, "https://linkedin.com/in/target");
+  assert(contact.lastInteraction != null);
 });
 
-Deno.test("behavior: materializeContact returns contact with all fields", () => {
+test("behavior: materializeContact returns contact with all fields", () => {
   const event = parse({
     ...rawBase(),
     type: "ProfileViewed",
@@ -588,15 +589,15 @@ Deno.test("behavior: materializeContact returns contact with all fields", () => 
   const state = foldEvents([event]);
 
   const contact = state.contacts.get("target-1");
-  assertExists(contact);
-  assertEquals(contact.profileUrl, "https://linkedin.com/in/target");
+  assert(contact != null);
+  assert.deepEqual(contact.profileUrl, "https://linkedin.com/in/target");
 });
 
 // =============================================================================
 // Conversation Sync
 // =============================================================================
 
-Deno.test("behavior: ConversationsSynced updates lastSyncedAt", () => {
+test("behavior: ConversationsSynced updates lastSyncedAt", () => {
   const syncedAt = "2026-02-28T12:00:00.000Z";
   const event = parse({
     ...rawBase(),
@@ -607,14 +608,14 @@ Deno.test("behavior: ConversationsSynced updates lastSyncedAt", () => {
   });
 
   const state = foldEvents([event]);
-  assertEquals(state.lastSyncedAt, syncedAt);
+  assert.deepEqual(state.lastSyncedAt, syncedAt);
 });
 
 // =============================================================================
 // MessageMutated
 // =============================================================================
 
-Deno.test("behavior: MessageMutated deletes message from thread", () => {
+test("behavior: MessageMutated deletes message from thread", () => {
   const ts1 = "2026-01-01T00:00:00.000Z";
   const ts2 = "2026-01-01T00:01:00.000Z";
   const ts3 = "2026-01-01T00:02:00.000Z";
@@ -652,13 +653,13 @@ Deno.test("behavior: MessageMutated deletes message from thread", () => {
     state,
     ThreadId(CanonicalId("msg-1")),
   );
-  assertExists(thread);
+  assert(thread != null);
   // Deleted messages are filtered out
-  assertEquals(thread.messages.length, 1);
-  assertEquals(thread.messages[0].content, "Hello");
+  assert.deepEqual(thread.messages.length, 1);
+  assert.deepEqual(thread.messages[0].content, "Hello");
 });
 
-Deno.test("behavior: MessageMutated edits message content", () => {
+test("behavior: MessageMutated edits message content", () => {
   const anchor = parse({
     ...rawBase({ timestamp: "2026-01-01T00:00:00.000Z" }),
     type: "AnchorMessageObserved",
@@ -683,16 +684,16 @@ Deno.test("behavior: MessageMutated edits message content", () => {
     state,
     ThreadId(CanonicalId("msg-1")),
   );
-  assertExists(thread);
-  assertEquals(thread.messages.length, 1);
-  assertEquals(thread.messages[0].content, "Edited content");
+  assert(thread != null);
+  assert.deepEqual(thread.messages.length, 1);
+  assert.deepEqual(thread.messages[0].content, "Edited content");
 });
 
 // =============================================================================
 // Multiple Restrictions
 // =============================================================================
 
-Deno.test("behavior: multiple restrictions tracked independently", () => {
+test("behavior: multiple restrictions tracked independently", () => {
   const future = new Date(Date.now() + 3600000).toISOString();
 
   const events = [
@@ -714,17 +715,17 @@ Deno.test("behavior: multiple restrictions tracked independently", () => {
 
   const state = foldEvents(events);
   const bs = state.browserStatus.get(BrowserConfigId(CONFIG_ID));
-  assertExists(bs);
-  assertEquals(bs.restrictions.size, 2);
-  assertExists(bs.restrictions.get("desktop_connect_restricted"));
-  assertExists(bs.restrictions.get("daily_messages_exhausted"));
+  assert(bs != null);
+  assert.deepEqual(bs.restrictions.size, 2);
+  assert(bs.restrictions.get("desktop_connect_restricted") != null);
+  assert(bs.restrictions.get("daily_messages_exhausted") != null);
 });
 
 // =============================================================================
 // ConnectionStatusUnknown
 // =============================================================================
 
-Deno.test("behavior: ConnectionStatusUnknown marks invitation as unknown", () => {
+test("behavior: ConnectionStatusUnknown marks invitation as unknown", () => {
   const sent = parse({
     ...rawBase(),
     type: "ConnectionRequestSent",
@@ -741,15 +742,15 @@ Deno.test("behavior: ConnectionStatusUnknown marks invitation as unknown", () =>
 
   const state = foldEvents([sent, unknown]);
   const inv = state.pendingInvitations.get("target-1");
-  assertExists(inv);
-  assertEquals(inv.status, "unknown");
+  assert(inv != null);
+  assert.deepEqual(inv.status, "unknown");
 });
 
 // =============================================================================
 // Full Flow: Auth + Sync + Messages + Connections
 // =============================================================================
 
-Deno.test("behavior: full flow produces correct inbox", () => {
+test("behavior: full flow produces correct inbox", () => {
   // Use recent timestamps so weekly invite tracking works correctly
   const now = new Date();
   const recentTs = (minutesAgo: number) => {
@@ -819,22 +820,22 @@ Deno.test("behavior: full flow produces correct inbox", () => {
   );
 
   // 2 threads
-  assertEquals(Object.keys(inbox.byThreadId).length, 2);
+  assert.deepEqual(Object.keys(inbox.byThreadId).length, 2);
 
   // Thread 1: we replied, so 0 unread
   const t1Meta = inbox.byThreadId[CanonicalId("m1")];
-  assertExists(t1Meta);
-  assertEquals(t1Meta.unreadCount, 0);
+  assert(t1Meta != null);
+  assert.deepEqual(t1Meta.unreadCount, 0);
 
   // Thread 2: 1 unread from THIRD
   const t2Meta = inbox.byThreadId[CanonicalId("m3")];
-  assertExists(t2Meta);
-  assertEquals(t2Meta.unreadCount, 1);
+  assert(t2Meta != null);
+  assert.deepEqual(t2Meta.unreadCount, 1);
 
   // 1 pending invitation
-  assertEquals(inbox.pendingInvitations, 1);
-  assertEquals(inbox.weeklyInvitesRemaining, 99);
-  assertEquals(inbox.syncedAt, syncTs);
+  assert.deepEqual(inbox.pendingInvitations, 1);
+  assert.deepEqual(inbox.weeklyInvitesRemaining, 99);
+  assert.deepEqual(inbox.syncedAt, syncTs);
 
   // Browser status
   const browsers = linkedInBehavior.materializeBrowsers(
@@ -842,7 +843,7 @@ Deno.test("behavior: full flow produces correct inbox", () => {
     testAccount,
     new Set([BrowserConfigId(CONFIG_ID)]),
   );
-  assertEquals(browsers.length, 1);
-  assertEquals(browsers[0].authStatus, "authenticated");
-  assertEquals(browsers[0].isRunning, true);
+  assert.deepEqual(browsers.length, 1);
+  assert.deepEqual(browsers[0].authStatus, "authenticated");
+  assert.deepEqual(browsers[0].isRunning, true);
 });

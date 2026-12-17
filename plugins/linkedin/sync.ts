@@ -214,7 +214,6 @@ const acquireCdpContext = async (
       if (match) return match[1];
     }
     // Try the global namespace
-    // deno-lint-ignore no-explicit-any
     const w = window as any;
     if (w.__li_deco_ajax) {
       const match = JSON.stringify(w.__li_deco_ajax).match(

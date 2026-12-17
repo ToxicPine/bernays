@@ -1,7 +1,7 @@
 // intents/templates/send-message.ts
 // Template for send message intents
 
-import { z } from "@zod/zod";
+import { z } from "zod";
 import { ThreadId } from "$/core/branded.ts";
 
 /**

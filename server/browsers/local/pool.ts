@@ -31,7 +31,7 @@ export interface LocalPoolOptions {
 
 interface BrowserInstance {
   readonly configId: BrowserConfigIdType;
-  readonly process: Deno.ChildProcess;
+  readonly process: Bun.Subprocess;
   readonly cdpUrl: string;
 }
 
@@ -40,10 +40,14 @@ interface BrowserInstance {
 // =============================================================================
 
 // Find an available port for CDP
-const findAvailablePort = async (): Promise<number> => {
-  const listener = Deno.listen({ port: 0 });
-  const port = (listener.addr as Deno.NetAddr).port;
-  listener.close();
+const findAvailablePort = (): number => {
+  const listener = Bun.listen({
+    hostname: "127.0.0.1",
+    port: 0,
+    socket: { data() {} },
+  });
+  const port = listener.port;
+  listener.stop();
   return port;
 };
 
@@ -107,7 +111,7 @@ export const createLocalPool = (
       return yield* Effect.tryPromise({
         try: async () => {
           // Find an available port for CDP
-          const port = await findAvailablePort();
+          const port = findAvailablePort();
 
           // Build command args
           const args: string[] = [
@@ -139,7 +143,7 @@ export const createLocalPool = (
           // PLAYWRIGHT_LAUNCH_OPTIONS_EXECUTABLE_PATH is set by the nix devshell
           // (flake-parts/playwright.nix) to point at the nix-managed headless_shell.
           const resolvedExecutablePath = executablePath ??
-            Deno.env.get("PLAYWRIGHT_LAUNCH_OPTIONS_EXECUTABLE_PATH");
+            Bun.env.PLAYWRIGHT_LAUNCH_OPTIONS_EXECUTABLE_PATH;
 
           if (!resolvedExecutablePath) {
             throw new Error(
@@ -148,15 +152,16 @@ export const createLocalPool = (
           }
 
           // Spawn the browser process
-          const command = new Deno.Command(resolvedExecutablePath, {
-            args,
-            stdout: "null",
-            stderr: "null",
+          const process = Bun.spawn([resolvedExecutablePath, ...args], {
+            stdout: "ignore",
+            stderr: "ignore",
           });
-          const process = command.spawn();
 
           // Wait for CDP to be ready
-          const cdpUrl = await waitForCdp(port);
+          const cdpUrl = await waitForCdp(port).catch((err) => {
+            process.kill();
+            throw err;
+          });
 
           const instance: BrowserInstance = {
             configId,

@@ -2,7 +2,7 @@
 // LinkedIn Dojo schemas — same event shapes as LinkedIn, different scope.
 // Dojo is a browser-free testing environment that shares LinkedIn identity.
 
-import { z } from "@zod/zod";
+import { z } from "zod";
 import {
   BrowserConfigId,
   CanonicalId,

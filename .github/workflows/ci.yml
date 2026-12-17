@@ -18,7 +18,7 @@ jobs:
       - uses: DeterminateSystems/magic-nix-cache-action@main
 
       - name: Type Check
-        run: nix develop --command deno check server/**/*.ts plugins/**/*.ts agents/**/*.ts api/**/*.ts tests/**/*.ts
+        run: nix build --no-link .#checks.x86_64-linux.typecheck
 
   test:
     name: E2E Tests
@@ -31,4 +31,6 @@ jobs:
       - uses: DeterminateSystems/magic-nix-cache-action@main
 
       - name: Run E2E Tests
-        run: nix develop --command deno test --allow-all tests/e2e/messageboard_test.ts
+        run: |
+          nix develop --command bun install --frozen-lockfile
+          nix develop --command bun test tests/e2e/messageboard_test.ts

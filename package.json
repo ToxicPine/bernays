@@ -1,0 +1,37 @@
+{
+  "name": "bernays",
+  "private": true,
+  "packageManager": "bun@1.4.5",
+  "workspaces": {
+    "packages": [
+      "server",
+      "plugins",
+      "agents",
+      "api",
+      "brief",
+      "tests"
+    ],
+    "catalog": {
+      "@browserbasehq/sdk": "2.6.0",
+      "@hono/zod-openapi": "1.2.2",
+      "effect": "3.19.19",
+      "hono": "4.12.2",
+      "playwright": "1.56.1",
+      "postgres": "3.4.8",
+      "zod": "4.3.6"
+    }
+  },
+  "scripts": {
+    "dev": "bun agents/src/main.ts",
+    "dev:api": "bun api/src/main.ts",
+    "check": "tsc --noEmit",
+    "test": "bun test tests/plugins",
+    "test:e2e:all": "bun test tests/e2e",
+    "postinstall": "bun2nix -o bun.nix"
+  },
+  "devDependencies": {
+    "@types/bun": "1.4.5",
+    "bun2nix": "2.1.2",
+    "typescript": "5.9.3"
+  }
+}

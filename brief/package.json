@@ -1,0 +1,18 @@
+{
+  "name": "@bernays/brief",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": "./server.ts",
+  "scripts": {
+    "dev": "bun main.ts",
+    "start": "bun main.ts"
+  },
+  "dependencies": {
+    "@bernays/server": "workspace:*",
+    "@hono/zod-openapi": "catalog:",
+    "effect": "catalog:",
+    "hono": "catalog:",
+    "zod": "catalog:"
+  }
+}

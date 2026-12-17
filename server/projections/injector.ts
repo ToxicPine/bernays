@@ -2,7 +2,7 @@
 // Type-safe, validated writes to the event store (write-side mirror of Projection)
 
 import { Context, Effect, Layer } from "effect";
-import type { z } from "@zod/zod";
+import type { z } from "zod";
 import type { Scope } from "$/core/branded.ts";
 import { EventStoreTag, type StorableEvent } from "$/store/mod.ts";
 

@@ -1,14 +1,14 @@
-#!/usr/bin/env -S deno run --allow-all
+#!/usr/bin/env -S bun
 // tests/scripts/linkedin-auth.ts
-// Interactive auth acquisition — NOT a Deno.test.
+// Interactive auth acquisition — run manually.
 //
 // Launches headed Chromium, navigates to LinkedIn login, waits for the human
 // to complete login + 2FA. Once li_at cookie is present, writes a
 // LinkedInCookieFile to .linkedin-cookies.json.
 //
 // Usage:
-//   deno run -A tests/scripts/linkedin-auth.ts
-//   deno run -A tests/scripts/linkedin-auth.ts --output /path/to/cookies.json
+//   bun tests/scripts/linkedin-auth.ts
+//   bun tests/scripts/linkedin-auth.ts --output /path/to/cookies.json
 
 import { chromium } from "playwright";
 import { parseArgs } from "node:util";
@@ -30,7 +30,7 @@ interface LinkedInCookieFile {
 // =============================================================================
 
 const { values } = parseArgs({
-  args: Deno.args,
+  args: Bun.argv.slice(2),
   options: {
     output: { type: "string", default: ".linkedin-cookies.json" },
   },
@@ -47,9 +47,7 @@ console.log();
 // Browser Launch
 // =============================================================================
 
-const executablePath = Deno.env.get(
-  "PLAYWRIGHT_LAUNCH_OPTIONS_EXECUTABLE_PATH",
-);
+const executablePath = Bun.env.PLAYWRIGHT_LAUNCH_OPTIONS_EXECUTABLE_PATH;
 const browser = await chromium.launch({
   headless: false,
   ...(executablePath && { executablePath }),
@@ -97,7 +95,7 @@ while (Date.now() - start < TIMEOUT_MS) {
 if (!li_at) {
   console.error("Timed Out Waiting for li_at Cookie.");
   await browser.close();
-  Deno.exit(1);
+  process.exit(1);
 }
 
 // =============================================================================
@@ -110,7 +108,7 @@ const url = page.url();
 if (url.includes("/login") || url.includes("/checkpoint")) {
   console.error(`Auth Verification Failed — Redirected to: ${url}`);
   await browser.close();
-  Deno.exit(1);
+  process.exit(1);
 }
 
 // =============================================================================
@@ -123,7 +121,7 @@ const output: LinkedInCookieFile = {
   extractedAt: new Date().toISOString(),
 };
 
-Deno.writeTextFileSync(outputPath, JSON.stringify(output, null, 2) + "\n");
+await Bun.write(outputPath, JSON.stringify(output, null, 2) + "\n");
 
 console.log(`Cookies Written to ${outputPath}`);
 console.log(`  li_at:        ${li_at.slice(0, 20)}...`);

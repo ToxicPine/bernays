@@ -7,7 +7,8 @@
 //
 // Requires: nix develop (provides PLAYWRIGHT_LAUNCH_OPTIONS_EXECUTABLE_PATH)
 
-import { assertEquals, assertExists } from "@std/assert";
+import { test } from "bun:test";
+import assert from "node:assert/strict";
 import { Effect } from "effect";
 import { chromium } from "playwright";
 import { BrowserConfigId } from "@bernays/server/core";
@@ -16,11 +17,9 @@ import { makeLocalBackend } from "@bernays/server/browsers";
 
 const CONFIG_ID = BrowserConfigId("test-local-1");
 
-Deno.test({
-  name: "local pool: launch, getSession, connect, evaluate",
-  sanitizeResources: false,
-  sanitizeOps: false,
-  fn: async () => {
+test(
+  "local pool: launch, getSession, connect, evaluate",
+  async () => {
     // 1. In-memory config store with a single browser config (no persistent profile)
     const configStore = createInMemoryConfigStore([
       { id: CONFIG_ID, context: "" },
@@ -31,16 +30,16 @@ Deno.test({
 
     // 3. Launch — starts a Chromium process, returns CDP WebSocket URL
     const session = await Effect.runPromise(pool.launch(CONFIG_ID));
-    assertExists(session.cdpUrl);
-    assertEquals(session.configId, CONFIG_ID);
+    assert(session.cdpUrl != null);
+    assert.deepEqual(session.configId, CONFIG_ID);
 
     // 4. getSession — should return the same session
     const session2 = await Effect.runPromise(pool.getSession(CONFIG_ID));
-    assertEquals(session2.cdpUrl, session.cdpUrl);
+    assert.deepEqual(session2.cdpUrl, session.cdpUrl);
 
     // 5. isRunning — should be true
     const running = await Effect.runPromise(pool.isRunning(CONFIG_ID));
-    assertEquals(running, true);
+    assert.deepEqual(running, true);
 
     // 6. Connect via CDP and evaluate JS
     const browser = await chromium.connectOverCDP(session.cdpUrl);
@@ -49,12 +48,12 @@ Deno.test({
       const page = await context.newPage();
 
       const result = await page.evaluate(() => 2 + 2);
-      assertEquals(result, 4);
+      assert.deepEqual(result, 4);
 
       // Verify we can navigate
       await page.goto("data:text/html,<h1>hello</h1>");
       const text = await page.textContent("h1");
-      assertEquals(text, "hello");
+      assert.deepEqual(text, "hello");
 
       await page.close();
     } finally {
@@ -64,6 +63,7 @@ Deno.test({
     // 7. Stop — tears down the Chromium process
     await Effect.runPromise(pool.stop(CONFIG_ID));
     const stoppedRunning = await Effect.runPromise(pool.isRunning(CONFIG_ID));
-    assertEquals(stoppedRunning, false);
+    assert.deepEqual(stoppedRunning, false);
   },
-});
+  30_000,
+);
