@@ -52,6 +52,7 @@ export const linkedInDojoPlatform: PlatformDefinition<
 export { LINKEDIN_DOJO_SCOPE } from "./schemas.ts";
 
 export {
+  LinkedInDojoConversationParticipantsObservedSchema,
   type LinkedInDojoAnchorMessageObserved,
   LinkedInDojoAnchorMessageObservedSchema,
   type LinkedInDojoAuthObserved,

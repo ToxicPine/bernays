@@ -21,6 +21,7 @@ export {
 } from "./thread.ts";
 
 export {
+  addGraphMessage,
   applyGraphEvent,
   buildThreadGraphs,
   emptyGraphState,
@@ -35,4 +36,5 @@ export {
   materializeThreadGraphs,
   type NodeState,
   type ThreadGraph,
+  threadNodes,
 } from "./graph.ts";

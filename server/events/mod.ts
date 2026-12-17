@@ -4,6 +4,7 @@
 export { type StorableEvent, StorableEventSchema } from "$/store/mod.ts";
 
 export {
+  accountFields,
   type CorrelationMetadata,
   CorrelationMetadataSchema,
 } from "./metadata.ts";

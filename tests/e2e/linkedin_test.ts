@@ -584,7 +584,6 @@ test(
           scope: "linkedin",
           type: "AuthObserved",
           configId: "linkedin-test-browser",
-          participantId: `linkedin:${params.selfMemberId}`,
           status: "challenged",
           challengeType: "email",
         }));
@@ -604,7 +603,6 @@ test(
           scope: "linkedin",
           type: "AuthObserved",
           configId: "linkedin-test-browser",
-          participantId: `linkedin:${params.selfMemberId}`,
           status: "authenticated",
         }));
         yield* Effect.sleep(100);
@@ -622,7 +620,6 @@ test(
           scope: "linkedin",
           type: "AuthObserved",
           configId: "linkedin-test-browser",
-          participantId: `linkedin:${params.selfMemberId}`,
           status: "authenticated",
         }));
 
