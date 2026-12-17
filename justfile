@@ -2,7 +2,7 @@
 
 # Enter the development environment
 develop:
-    nix develop
+    ./nix develop
 
 # Deploy the agent using ambit (use `claude "deploy my agent using ambit"` instead)
 deploy:

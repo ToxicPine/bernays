@@ -47,8 +47,14 @@ However, there are a few caveats:
 ## Installation
 
 ```bash
-sh <(curl --proto '=https' --tlsv1.2 -L https://github.com/ToxicPine/bernays-installer/releases/latest/download/installer.sh) --daemon
+curl --proto '=https' --tlsv1.2 -fsSL https://github.com/ToxicPine/bernays-installer/releases/latest/download/installer.sh | sh
 ```
+
+The installer only adds the `bernays` command. Each project includes
+[`./nix`](https://github.com/ToxicPine/nixie/tree/c095d9e51648e6384aca0f86620b5a86e6335db6),
+a Nixie wrapper that uses your existing Nix installation or downloads Nix
+into your user cache on first use. You can also run `./nix develop` directly
+from a checkout.
 
 ## Usage
 
