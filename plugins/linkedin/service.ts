@@ -1,5 +1,5 @@
 import { Context, Effect } from "effect";
-import { CanonicalId, hash, type ThreadId } from "@bernays/server/core";
+import type { ThreadId } from "@bernays/server/core";
 import type { CdpSession } from "@bernays/server/browsers";
 import {
   type ExecuteError,
@@ -363,21 +363,10 @@ export const makeLinkedInActions = ({
           },
         );
 
-        // Emit MessageSent event
-        const canonicalId = yield* Effect.promise(() =>
-          hash(
-            "linkedin",
-            String(threadId),
-            content,
-            new Date().toISOString(),
-          ).then(CanonicalId)
-        );
-
         yield* injector.append(LinkedInMessageSentSchema.parse({
           scope: "linkedin",
           type: "MessageSent",
           threadId,
-          canonicalId,
           content,
         }));
 
