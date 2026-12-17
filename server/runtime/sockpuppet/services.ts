@@ -2,11 +2,9 @@
 // Effect-based services for sockpuppets
 
 import { Context, type Effect } from "effect";
+import type { EventStoreError } from "$/store/mod.ts";
+import type { InjectorError } from "$/projections/mod.ts";
 import type { JournalEntry } from "$/events/journal.ts";
-
-// Re-export PlatformService type for convenience
-// Note: Platform tags are now platform-specific (e.g., LinkedInPlatform)
-export type { PlatformService } from "$/platforms/mod.ts";
 
 // Re-export JournalEntry from events for convenience
 export type { JournalEntry };
@@ -27,8 +25,7 @@ export interface JournalEntryInput {
 
 /**
  * Service for the sockpuppet's chronological log.
- * The journal is a projection of the global event store,
- * filtered by type: "journal:Entry" and accountId.
+ * A participant has its own scope in the shared event store.
  *
  * Used for maintaining state across runs via folding.
  */
@@ -37,7 +34,7 @@ export interface JournalService {
    * Record a journal entry.
    * The service adds eventId, timestamp, correlationId, and type automatically.
    */
-  readonly record: (entry: JournalEntryInput) => Effect.Effect<void>;
+  readonly record: (entry: JournalEntryInput) => Effect.Effect<void, InjectorError>;
 
   /**
    * Get all journal entries for this account.
@@ -45,7 +42,7 @@ export interface JournalService {
    *
    * @param since - Optional ISO timestamp to filter entries after
    */
-  readonly entries: (since?: string) => Effect.Effect<readonly JournalEntry[]>;
+  readonly entries: (since?: string) => Effect.Effect<readonly JournalEntry[], EventStoreError>;
 }
 
 /** Tag for the JournalService */

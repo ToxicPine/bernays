@@ -21,7 +21,7 @@ import {
   type ParticipantId as ParticipantIdType,
 } from "@bernays/server/core";
 import { hash } from "@bernays/server/core";
-import { BrowserPool } from "@bernays/server/browsers";
+import type { PlatformDependencies } from "@bernays/server/runtime";
 import type { Injector } from "@bernays/server/projections";
 import type { LinkedInAccount } from "./account.ts";
 import {
@@ -33,7 +33,7 @@ import {
   LinkedInMessageObservedSchema,
 } from "./schemas.ts";
 import type { LinkedInProfileViewingMode } from "./browser.ts";
-import { LinkedInInjectionTag } from "./service.ts";
+import type { LinkedInTypes } from "./behavior.ts";
 
 // =============================================================================
 // Voyager API Types
@@ -520,25 +520,17 @@ const observeInbox = async (
 /**
  * Create a per-account sync fiber that observes LinkedIn state.
  *
- * Yields BrowserPool and Injector from Effect context — both are provided
- * by makePlatformLayer, so this fiber must be forked in that context.
- *
  * Observation tasks and frequencies (from Waalaxy internals):
  * - Auth check: every cycle (2 min)
  * - Inbox sync: every cycle (2 min)
  * - Profile viewing mode: once on startup, then every 30th cycle
- * - Connection status: every 30th cycle (~60 min)
- *
- * The sync fiber emits events through injection. The projection fiber
- * (in makePlatformLayer) folds them into the Ref<PluginState>.
  */
-export const makeLinkedInSync = (
-  account: LinkedInAccount,
-): Effect.Effect<never, never, Injector<LinkedInEvent> | BrowserPool> =>
+export const makeLinkedInSync = ({
+  account,
+  pool,
+  injector: injection,
+}: PlatformDependencies<LinkedInTypes>): Effect.Effect<never> =>
   Effect.gen(function* () {
-    const pool = yield* BrowserPool;
-    const injection = yield* LinkedInInjectionTag;
-
     const configId = account.browserBindings[0]?.configId;
     if (!configId) {
       yield* Effect.logWarning("LinkedIn Sync: No Browser Bindings Available");

@@ -4,6 +4,7 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { Cause, Effect, Result } from "effect";
 import { Scope as makeScope } from "@bernays/server/core";
+import type { EventStoreQuery } from "@bernays/server/store";
 import type { ServerContext } from "../context.ts";
 import { submitEvent } from "../bus.ts";
 import {
@@ -164,28 +165,14 @@ export const eventsRoutes = (ctx: ServerContext) => {
       "query",
     );
 
-    type StoreQuery =
-      | { type: "all" }
-      | { type: "since"; timestamp: string }
-      | { type: "byScope"; scope: ReturnType<typeof makeScope> }
-      | {
-        type: "byScope";
-        scope: ReturnType<typeof makeScope>;
-        since: string;
-      }
-      | { type: "byCorrelation"; correlationId: string }
-      | { type: "byIntent"; intentId: string };
-
-    let query: StoreQuery;
+    let query: EventStoreQuery;
 
     if (correlation) {
       query = { type: "byCorrelation", correlationId: correlation };
     } else if (intent) {
       query = { type: "byIntent", intentId: intent };
-    } else if (scope && since) {
-      query = { type: "byScope", scope: makeScope(scope), since };
     } else if (scope) {
-      query = { type: "byScope", scope: makeScope(scope) };
+      query = { type: "byScope", scope: makeScope(scope), since };
     } else if (since) {
       query = { type: "since", timestamp: since };
     } else {

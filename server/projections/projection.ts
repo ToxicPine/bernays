@@ -1,12 +1,12 @@
 // src/projections/projection.ts
 // Type-safe, filtered access to the event store (read-side mirror of Injection)
 
-import { Context, Effect, Layer, Stream } from "effect";
+import { Effect, Stream } from "effect";
 import type { z } from "zod";
 import type { EventId, Scope } from "$/core/branded.ts";
 import {
   type EventStoreError,
-  EventStoreTag,
+  type EventStoreService,
   type StorableEvent,
 } from "$/store/mod.ts";
 
@@ -73,70 +73,19 @@ const validateChunk = <TEvent extends StorableEvent>(
   });
 };
 
-// =============================================================================
-// Tag Factory
-// =============================================================================
-
-/**
- * Creates an Effect service tag for a specific Projection type.
- *
- * @example
- * ```typescript
- * const LinkedInProjection = makeProjectionTag<LinkedInEvent>("linkedin/Projection");
- * ```
- */
-export const makeProjectionTag = <TEvent extends StorableEvent>(
-  name: string,
-) => Context.Service<Projection<TEvent>>(name);
-
-// =============================================================================
-// Layer Factory
-// =============================================================================
-
-/**
- * Creates a Layer that provides a Projection for a specific scope.
- * Resolves EventStoreTag from context.
- *
- * @param tag - The scope-specific Projection tag
- * @param scope - The event scope
- * @param schema - Zod schema to validate events on read
- *
- * @example
- * ```typescript
- * const LinkedInProjection = makeProjectionTag<LinkedInEvent>("linkedin/Projection");
- * const layer = makeProjectionLayer(LinkedInProjection, LINKEDIN_SCOPE, LinkedInEventSchema);
- * ```
- */
-export const makeProjectionLayer = <TEvent extends StorableEvent>(
-  tag: Context.Service<any, Projection<TEvent>>,
+export const makeProjection = <E extends StorableEvent>(
+  store: EventStoreService,
   scope: Scope,
-  schema: z.ZodType<TEvent>,
-): Layer.Layer<Context.Service.Identifier<typeof tag>, never, EventStoreTag> =>
-  Layer.effect(
-    tag,
-    Effect.gen(function* () {
-      const store = yield* EventStoreTag;
-
-      const projection: Projection<TEvent> = {
-        scope,
-
-        query: (since) =>
-          Effect.gen(function* () {
-            const events = yield* store.fetch(
-              since
-                ? { type: "byScope", scope, since }
-                : { type: "byScope", scope },
-            );
-            return yield* validateChunk(events, schema, scope);
-          }),
-
-        subscribe: (after) =>
-          store.subscribe(scope, after).pipe(
-            Stream.mapEffect((chunk) => validateChunk(chunk, schema, scope)),
-            Stream.filter((chunk) => chunk.length > 0),
-          ),
-      };
-
-      return projection;
-    }),
-  );
+  schema: z.ZodType<E>,
+): Projection<E> => ({
+  scope,
+  query: (since) =>
+    store.fetch({ type: "byScope", scope, since }).pipe(
+      Effect.flatMap((events) => validateChunk(events, schema, scope)),
+    ),
+  subscribe: (after) =>
+    store.subscribe(scope, after).pipe(
+      Stream.mapEffect((chunk) => validateChunk(chunk, schema, scope)),
+      Stream.filter((chunk) => chunk.length > 0),
+    ),
+});

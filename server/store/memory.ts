@@ -25,13 +25,10 @@ export const EventStoreInMemory: Layer.Layer<EventStoreTag> = Layer.effect(
             return [...events];
           case "since":
             return events.filter((e) => e.timestamp >= q.timestamp);
-          case "byScope": {
-            let filtered = events.filter((e) => e.scope === q.scope);
-            if ("since" in q && q.since) {
-              filtered = filtered.filter((e) => e.timestamp >= q.since);
-            }
-            return filtered;
-          }
+          case "byScope":
+            return events.filter((event) =>
+              event.scope === q.scope && (!q.since || event.timestamp >= q.since)
+            );
           case "byCorrelation":
             return [...(index.byCorrelationId.get(q.correlationId) ?? [])];
           case "byIntent":

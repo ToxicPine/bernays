@@ -458,24 +458,21 @@ const materializeContact = (
 // Behavior Export
 // =============================================================================
 
+export interface LinkedInTypes {
+  event: LinkedInEvent;
+  state: LinkedInPluginState;
+  account: LinkedInAccount;
+  thread: LinkedInThread;
+  inbox: LinkedInInbox;
+  browser: LinkedInBrowser;
+  contact: LinkedInContact;
+}
+
 export const linkedInBehavior = {
-  scope: LINKEDIN_SCOPE,
-  identity: "linkedin",
   emptyState: emptyLinkedInState,
   applyEvent,
   materializeInbox,
   materializeThread,
   materializeBrowsers,
   materializeContact,
-} satisfies PlatformBehavior<
-  LinkedInScope,
-  "linkedin",
-  LinkedInEvent,
-  LinkedInAnchor,
-  LinkedInThread,
-  LinkedInInbox,
-  LinkedInAccount,
-  LinkedInBrowser,
-  LinkedInContact,
-  LinkedInPluginState
->;
+} satisfies PlatformBehavior<LinkedInTypes>;

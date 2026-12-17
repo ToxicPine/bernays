@@ -1,10 +1,10 @@
 // src/projections/injector.ts
 // Type-safe, validated writes to the event store (write-side mirror of Projection)
 
-import { Context, Effect, Layer } from "effect";
+import { Effect } from "effect";
 import type { z } from "zod";
 import type { ParticipantId, Scope } from "$/core/branded.ts";
-import { EventStoreTag, type StorableEvent } from "$/store/mod.ts";
+import type { EventStoreService, StorableEvent } from "$/store/mod.ts";
 
 // =============================================================================
 // Error
@@ -50,75 +50,25 @@ export interface Injector<TEvent extends StorableEvent> {
   readonly append: (event: InjectorInput<TEvent>) => Effect.Effect<void, InjectorError>;
 }
 
-// =============================================================================
-// Tag Factory
-// =============================================================================
-
-/**
- * Creates an Effect service tag for a specific Injector type.
- *
- * @example
- * ```typescript
- * const LinkedInInjection = makeInjectorTag<LinkedInEvent>("linkedin/Injection");
- * ```
- */
-export const makeInjectorTag = <TEvent extends StorableEvent>(name: string) =>
-  Context.Service<Injector<TEvent>>(name);
-
-// =============================================================================
-// Layer Factory
-// =============================================================================
-
-/**
- * Creates a Layer that provides an Injector for a specific scope.
- * Resolves EventStoreTag from context.
- *
- * @param tag - The scope-specific Injector tag
- * @param scope - The event scope
- * @param schema - Zod schema to validate events before append
- *
- * @example
- * ```typescript
- * const LinkedInInjection = makeInjectorTag<LinkedInEvent>("linkedin/Injection");
- * const layer = makeInjectionLayer(LinkedInInjection, LINKEDIN_SCOPE, LinkedInEventSchema);
- * ```
- */
-export const makeInjectionLayer = <TEvent extends StorableEvent>(
-  tag: Context.Service<any, Injector<TEvent>>,
+export const makeInjector = <E extends StorableEvent>(
+  store: EventStoreService,
   scope: Scope,
-  schema: z.ZodType<TEvent>,
+  schema: z.ZodType<E>,
   accountId?: ParticipantId,
-): Layer.Layer<Context.Service.Identifier<typeof tag>, never, EventStoreTag> =>
-  Layer.effect(
-    tag,
+): Injector<E> => ({
+  scope,
+  append: (event) =>
     Effect.gen(function* () {
-      const store = yield* EventStoreTag;
-
-      const injector: Injector<TEvent> = {
-        scope,
-        append: (event) =>
-          Effect.gen(function* () {
-            const parseResult = schema.safeParse(
-              accountId ? { ...event, accountId } : event,
-            );
-            if (!parseResult.success) {
-              return yield* Effect.fail(
-                createInjectorError(
-                  "ValidationFailed",
-                  `Event validation failed: ${parseResult.error.message}`,
-                  parseResult.error,
-                ),
-              );
-            }
-
-            yield* store.append([parseResult.data]).pipe(
-              Effect.mapError((err) =>
-                createInjectorError("AppendFailed", err.message, err)
-              ),
-            );
-          }),
-      };
-
-      return injector;
+      const result = schema.safeParse(accountId ? { ...event, accountId } : event);
+      if (!result.success || result.data.scope !== scope) {
+        return yield* Effect.fail(createInjectorError(
+          "ValidationFailed",
+          result.success ? "Event scope mismatch" : result.error.message,
+          result.error,
+        ));
+      }
+      yield* store.append([result.data]).pipe(
+        Effect.mapError((err) => createInjectorError("AppendFailed", err.message, err)),
+      );
     }),
-  );
+});

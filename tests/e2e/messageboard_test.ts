@@ -2,8 +2,7 @@
 // E2E test: full bernays machinery via an in-process JSON message board.
 //
 // Chain exercised:
-//   EventStoreInMemory (PubSub) → Injection → Projection (subscribe) →
-//   background fiber fold → Ref<PluginState> → materialize → Sockpuppet
+//   EventStoreInMemory → Projection → account views → Sockpuppet
 //   + Journal for decision memory
 //   + local Playwright browser (CDP) with page.route interception
 
@@ -37,6 +36,7 @@ import {
   MESSAGEBOARD_SCOPE,
   MessageBoardEventSchema,
   MessageBoardPlatform,
+  messageBoardPlatform,
 } from "../plugins/messageboard/mod.ts";
 import type { MessageBoardAccount } from "../plugins/messageboard/mod.ts";
 
@@ -54,8 +54,7 @@ const BOT_ACCOUNT: MessageBoardAccount = {
 };
 
 // Stub pool — the test manages the browser directly so the pool is never
-// asked to launch anything. Satisfies the BrowserPool dependency in
-// makePlatformService (used for materializeBrowsers).
+// asked to launch anything.
 const stubPool: BrowserPoolService = {
   launch: (_id) => Effect.fail(browserError("NotFound", "stub")),
   stop: (_id) => Effect.void,
@@ -65,21 +64,18 @@ const stubPool: BrowserPoolService = {
 
 // Base layer stack shared by both Effect.runPromise calls in this test.
 // EventStoreInMemory is provided via Layer.provideMerge (provides AND re-exports EventStoreTag).
-// Note: Platform injection/projection and Journal layers are created internally
-// by makePlatformLayer and makeJournalLayer respectively.
-const baseLayers = BrowserPoolLive(stubPool).pipe(
-  Layer.provideMerge(EventStoreInMemory),
-);
+const baseLayers = Layer.merge(BrowserPoolLive(stubPool), messageBoardPlatform.stateLayer)
+  .pipe(Layer.provideMerge(EventStoreInMemory));
 
 // =============================================================================
 // Test
 // =============================================================================
 
 test("messageboard: subscription is ready when the platform layer opens", async () => {
-  const layer = makeMessageBoardPlatformLayer(BOT_ACCOUNT, {
+  const layer = makeMessageBoardPlatformLayer(BOT_ACCOUNT, () => ({
     readMessages: () => () => Effect.void,
     postMessage: () => () => Effect.die("unexpected post"),
-  }).pipe(Layer.provideMerge(baseLayers));
+  })).pipe(Layer.provideMerge(baseLayers));
 
   await Effect.runPromise(Effect.gen(function* () {
     const platform = yield* MessageBoardPlatform;
@@ -174,13 +170,10 @@ test(
     await step("run sockpuppet", async () => {
       if (!page) throw new Error("page not initialised");
 
-      // Create actions (injector is obtained from Effect context when actions execute)
-      // and platform layer (which creates injection/projection internally).
       const program = Effect.gen(function* () {
         const eventStore = yield* EventStoreTag;
         const actions = makeMessageBoardActions({
           page: page!,
-          account: BOT_ACCOUNT,
         });
 
         const platformLayer = makeMessageBoardPlatformLayer(
@@ -393,7 +386,6 @@ test(
       const readProgram = Effect.gen(function* () {
         const actions = makeMessageBoardActions({
           page: page!,
-          account: BOT_ACCOUNT,
         });
         const platformLayer = makeMessageBoardPlatformLayer(
           BOT_ACCOUNT,

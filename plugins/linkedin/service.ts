@@ -1,39 +1,25 @@
-// plugins/linkedin/service.ts
-// LinkedIn platform service — typed context tag, actions interface, and factory
-//
-// Actions follow the messageboard pattern: yield the Injector from Effect
-// context to emit events. The Injector is provided by makePlatformLayer.
-
 import { Context, Effect } from "effect";
-import { CanonicalId, type ThreadId } from "@bernays/server/core";
-import { hash } from "@bernays/server/core";
-import type { BrowserPoolService, CdpSession } from "@bernays/server/browsers";
+import { CanonicalId, hash, type ThreadId } from "@bernays/server/core";
+import type { CdpSession } from "@bernays/server/browsers";
 import {
   type ExecuteError,
   executeError,
   ExecuteErrorCode,
   type PlatformService,
+  type PlatformMethod,
 } from "@bernays/server/platforms";
-import {
-  type Injector,
-  type InjectorError,
-  makeInjectorTag,
-} from "@bernays/server/projections";
+import type { InjectorError } from "@bernays/server/projections";
+import type { PlatformDependencies } from "@bernays/server/runtime";
+import type { LinkedInTypes } from "./behavior.ts";
 import { chromium } from "playwright";
-import type { LinkedInAccount } from "./account.ts";
-import type { LinkedInBrowser } from "./browser.ts";
-import type { LinkedInContact } from "./contact.ts";
 import {
-  type LinkedInEvent,
   LinkedInConnectionRequestSentSchema,
   LinkedInInvitationWithdrawnSchema,
   LinkedInMessageRequestSentSchema,
   LinkedInMessageSentSchema,
   LinkedInProfileViewedSchema,
-  type LinkedInScope,
   LinkedInUserFollowedSchema,
 } from "./schemas.ts";
-import type { LinkedInInbox, LinkedInThread } from "./views.ts";
 
 // =============================================================================
 // Helpers
@@ -47,35 +33,7 @@ const errorMessage = (cause: unknown, fallback: string): string => {
   return fallback;
 };
 
-// =============================================================================
-// Injection Tag (defined here to avoid circular deps with mod.ts)
-// =============================================================================
-
-/**
- * Injector tag for LinkedIn events. Defined here so actions can yield it.
- * Re-exported from mod.ts as LinkedInInjection.
- */
-export const LinkedInInjectionTag = makeInjectorTag<LinkedInEvent>(
-  "linkedin/Injection",
-);
-
-// =============================================================================
-// LinkedIn Service Type
-// =============================================================================
-
-export type LinkedInService = PlatformService<
-  LinkedInScope,
-  "linkedin",
-  LinkedInActions,
-  LinkedInInbox,
-  LinkedInThread,
-  LinkedInBrowser,
-  LinkedInContact
->;
-
-// =============================================================================
-// LinkedIn Platform Context Tag
-// =============================================================================
+export type LinkedInService = PlatformService<LinkedInTypes, LinkedInActions>;
 
 export class LinkedInPlatform extends Context.Service<
   LinkedInPlatform,
@@ -272,70 +230,34 @@ const mapConnectError = (
 // LinkedIn Actions Interface
 // =============================================================================
 
-/** Injector context requirement for LinkedIn actions */
-type InjectorR = Injector<LinkedInEvent>;
-
-/**
- * LinkedIn-specific actions — intentional acts the sockpuppet performs.
- *
- * Actions follow the curried PlatformMethod pattern for browser selection.
- * Each action yields the LinkedInInjection service from Effect context
- * to emit events after performing the act.
- */
+/** Actions capture the account, browser pool and event writer at layer creation. */
 export interface LinkedInActions {
-  readonly sendMessage: (
-    options?: { preferConfigId?: string },
-  ) => (
-    threadId: ThreadId,
-    content: string,
-  ) => Effect.Effect<MessageSentResult, SendMessageError, InjectorR>;
-
-  readonly sendMessageRequest: (
-    options?: { preferConfigId?: string },
-  ) => (
-    targetId: string,
-    content: string,
-    contextUrn?: string,
-  ) => Effect.Effect<MessageRequestSentResult, ExecuteError, InjectorR>;
-
-  readonly sendConnectionRequest: (
-    options?: { preferConfigId?: string },
-  ) => (
-    targetId: string,
-    note?: string,
-  ) => Effect.Effect<ConnectionRequestResult, ConnectionError, InjectorR>;
-
-  readonly withdrawInvitation: (
-    options?: { preferConfigId?: string },
-  ) => (
-    invitationId: string,
-  ) => Effect.Effect<InvitationWithdrawnResult, ConnectionError, InjectorR>;
-
-  readonly viewProfile: (
-    options?: { preferConfigId?: string },
-  ) => (
-    targetId: string,
-  ) => Effect.Effect<ProfileViewedResult, ProfileError, InjectorR>;
-
-  readonly followUser: (
-    options?: { preferConfigId?: string },
-  ) => (
-    targetId: string,
-  ) => Effect.Effect<FollowUserResult, ExecuteError, InjectorR>;
-
-  readonly beginSignIn: (
-    options?: { preferConfigId?: string },
-  ) => (
-    email: string,
-    password: string,
-  ) => Effect.Effect<BeginSignInResult, SignInError>;
-
-  readonly submitTwoFactorCode: (
-    options?: { preferConfigId?: string },
-  ) => (
-    code: string,
-    rememberDevice?: boolean,
-  ) => Effect.Effect<TwoFactorResult, ExecuteError>;
+  readonly sendMessage: PlatformMethod<
+    [threadId: ThreadId, content: string],
+    MessageSentResult
+  >;
+  readonly sendMessageRequest: PlatformMethod<
+    [targetId: string, content: string, contextUrn?: string],
+    MessageRequestSentResult
+  >;
+  readonly sendConnectionRequest: PlatformMethod<
+    [targetId: string, note?: string],
+    ConnectionRequestResult
+  >;
+  readonly withdrawInvitation: PlatformMethod<
+    [invitationId: string],
+    InvitationWithdrawnResult
+  >;
+  readonly viewProfile: PlatformMethod<[targetId: string], ProfileViewedResult>;
+  readonly followUser: PlatformMethod<[targetId: string], FollowUserResult>;
+  readonly beginSignIn: PlatformMethod<
+    [email: string, password: string],
+    BeginSignInResult
+  >;
+  readonly submitTwoFactorCode: PlatformMethod<
+    [code: string, rememberDevice?: boolean],
+    TwoFactorResult
+  >;
 }
 
 // =============================================================================
@@ -348,10 +270,11 @@ export interface LinkedInActions {
  * Each action gets a CDP session, connects via Playwright, performs the
  * act via Voyager API, emits events through the injector, and cleans up.
  */
-export const makeLinkedInActions = (
-  pool: BrowserPoolService,
-  account: LinkedInAccount,
-): LinkedInActions => {
+export const makeLinkedInActions = ({
+  pool,
+  account,
+  injector,
+}: PlatformDependencies<LinkedInTypes>): LinkedInActions => {
   const actionError = (cause: ExecuteError | InjectorError): ExecuteError =>
     "_tag" in cause
       ? cause
@@ -418,8 +341,6 @@ export const makeLinkedInActions = (
     // ── sendMessage ──────────────────────────────────────────────
     sendMessage: (options) => (threadId, content) =>
       Effect.gen(function* () {
-        const injector = yield* LinkedInInjectionTag;
-
         yield* withPage(
           options?.preferConfigId,
           SendMessageErrorCode,
@@ -466,8 +387,6 @@ export const makeLinkedInActions = (
     // ── sendMessageRequest ───────────────────────────────────────
     sendMessageRequest: (options) => (targetId, content, contextUrn) =>
       Effect.gen(function* () {
-        const injector = yield* LinkedInInjectionTag;
-
         yield* withPage(
           options?.preferConfigId,
           MessageRequestErrorCode,
@@ -509,7 +428,6 @@ export const makeLinkedInActions = (
     // ── sendConnectionRequest ────────────────────────────────────
     sendConnectionRequest: (options) => (targetId, note) =>
       Effect.gen(function* () {
-        const injector = yield* LinkedInInjectionTag;
         let invitationId: string | undefined;
 
         yield* withPage(
@@ -612,7 +530,6 @@ export const makeLinkedInActions = (
     // ── withdrawInvitation ───────────────────────────────────────
     withdrawInvitation: (options) => (invitationId) =>
       Effect.gen(function* () {
-        const injector = yield* LinkedInInjectionTag;
         const targetUserId = invitationId; // fallback
 
         yield* withPage(
@@ -653,7 +570,6 @@ export const makeLinkedInActions = (
     // ── viewProfile ──────────────────────────────────────────────
     viewProfile: (options) => (targetId) =>
       Effect.gen(function* () {
-        const injector = yield* LinkedInInjectionTag;
         let viewerPrivacySetting: "full" | "anonymous" | "hidden" = "full";
 
         yield* withPage(
@@ -726,8 +642,6 @@ export const makeLinkedInActions = (
     // ── followUser ───────────────────────────────────────────────
     followUser: (options) => (targetId) =>
       Effect.gen(function* () {
-        const injector = yield* LinkedInInjectionTag;
-
         yield* withPage(
           options?.preferConfigId,
           FollowErrorCode,
