@@ -127,7 +127,6 @@ export const linkedInDojoBehavior: PlatformBehavior<
     platform: LinkedInDojoPluginState,
     event: LinkedInDojoEvent,
   ): void => {
-    if (!event.accountId) return;
     let state = platform.accounts.get(event.accountId);
     if (!state) {
       state = { graph: emptyGraphState(), browserStatus: new Map(), contacts: new Map() };

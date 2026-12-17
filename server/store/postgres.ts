@@ -7,7 +7,7 @@
 // - Stores full event JSON in a jsonb `payload` column, plus common index fields
 
 import postgres from "postgres";
-import { Duration, Effect, Layer, Schedule, Stream } from "effect";
+import { Duration, Effect, Layer, PubSub, Schedule, Stream } from "effect";
 import {
   createEventStoreError,
   type EventStoreError,
@@ -63,7 +63,7 @@ const ensureSetup = async (
   await sql.unsafe(`
     create table if not exists ${qt} (
       event_id uuid primary key,
-      position bigint not null unique,
+      position bigint generated always as identity unique,
       ts timestamptz not null,
       scope text not null,
       type text not null,
@@ -72,29 +72,6 @@ const ensureSetup = async (
       payload jsonb not null
     )
   `);
-
-  // Preserve the previous replay order when upgrading an existing log.
-  const columns = await sql`
-    select 1 from information_schema.columns
-    where table_schema = ${schema} and table_name = ${table} and column_name = 'position'
-  `;
-  if (!columns.length) {
-    await sql.begin(async (tx) => {
-      await tx.unsafe(`alter table ${qt} add column if not exists position bigint`);
-      await tx.unsafe(`
-        with legacy as (
-          select event_id, row_number() over (order by ts, event_id) as position
-          from ${qt} where position is null
-        )
-        update ${qt} e set position = legacy.position
-        from legacy where e.event_id = legacy.event_id
-      `);
-      await tx.unsafe(`alter table ${qt} alter column position set not null`);
-      await tx.unsafe(
-        `create unique index if not exists ${table}_position_idx on ${qt} (position)`,
-      );
-    });
-  }
 
   await sql.unsafe(`create index if not exists ${table}_ts_idx on ${qt} (ts)`);
   await sql.unsafe(
@@ -221,23 +198,24 @@ export const EventStorePostgres = (
             createEventStoreError("QueryFailed", "Failed to fetch events", err),
         });
 
+      // A wake-up carries no data. One pending signal covers any number of commits.
+      const commits = yield* PubSub.sliding<void>(1);
       const appendToStore = (
         events: readonly StorableEvent[],
       ): Effect.Effect<void, EventStoreError> =>
         Effect.tryPromise({
           try: async () => {
-            if (!events.length) return;
             await sql.begin(async (tx) => {
               // Serialize position allocation through commit. A sequence alone
               // would let a later writer commit before an earlier position.
-              await tx.unsafe(`lock table ${qt} in share row exclusive mode`);
+              await tx.unsafe("select pg_advisory_xact_lock($1::regclass::oid::bigint)", [qt]);
               for (const event of events) {
                 const correlationId = getCorrelationId(event);
                 const intentId = getIntentId(event);
                 await tx.unsafe(
                   `insert into ${qt}
-                    (event_id, ts, scope, type, correlation_id, intent_id, payload, position)
-                  select $1, $2, $3, $4, $5, $6, $7, coalesce(max(position), 0) + 1 from ${qt}
+                    (event_id, ts, scope, type, correlation_id, intent_id, payload)
+                  values ($1, $2, $3, $4, $5, $6, $7)
                   on conflict (event_id) do nothing`,
                   [
                     event.eventId,
@@ -262,9 +240,12 @@ export const EventStorePostgres = (
 
       const service: EventStoreService = {
         fetch,
-        append: appendToStore,
+        append: (events) => events.length
+          ? appendToStore(events).pipe(Effect.tap(() => PubSub.publish(commits, undefined)))
+          : Effect.void,
         subscribe: (scope, after) =>
-          Stream.suspend(() => {
+          Stream.unwrap(Effect.gen(function* () {
+            const changes = yield* PubSub.subscribe(commits);
             let cursor = after;
             const poll = Effect.tryPromise({
               try: async () => {
@@ -284,10 +265,12 @@ export const EventStorePostgres = (
               Effect.tapError((err) => Effect.logWarning("EventStore poll failed", err)),
               Effect.retry(Schedule.spaced(interval)),
             );
-            return Stream.fromEffectSchedule(poll, Schedule.spaced(interval)).pipe(
+            return Stream.tick(interval).pipe(
+              Stream.merge(Stream.fromSubscription(changes)),
+              Stream.mapEffect(() => poll),
               Stream.filter((chunk) => chunk.length > 0),
             );
-          }),
+          })),
       };
 
       return service;

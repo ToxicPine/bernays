@@ -65,7 +65,7 @@ const linkedInAccount: LinkedInAccount = {
 
 /** Parse a raw event object through LinkedInEventSchema. */
 const parseEvent = (raw: Record<string, unknown>) =>
-  LinkedInEventSchema.parse(raw);
+  LinkedInEventSchema.parse({ ...raw, accountId: SELF_ID });
 
 // =============================================================================
 // Test

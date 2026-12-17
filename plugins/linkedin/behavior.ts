@@ -117,8 +117,6 @@ const countWeeklyInvites = (
 // =============================================================================
 
 const applyEvent = (platform: LinkedInPluginState, event: LinkedInEvent): void => {
-  // Ownerless historical events cannot safely be assigned to any account.
-  if (!event.accountId) return;
   let state = platform.accounts.get(event.accountId);
   if (!state) {
     state = emptyAccountState();

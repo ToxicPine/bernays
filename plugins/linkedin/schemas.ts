@@ -410,6 +410,6 @@ export const LinkedInEventSchema = z.discriminatedUnion("type", [
   LinkedInRestrictionClearedSchema,
   // Sync
   LinkedInConversationsSyncedSchema,
-]).and(z.object({ accountId: participantIdSchema("linkedin").optional() }));
+]).and(z.object({ accountId: participantIdSchema("linkedin") }));
 
 export type LinkedInEvent = z.infer<typeof LinkedInEventSchema>;
