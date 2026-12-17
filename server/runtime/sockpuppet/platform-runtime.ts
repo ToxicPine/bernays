@@ -1,5 +1,7 @@
 import { type Context, Effect, Layer, Option } from "effect";
 import { BrowserPool, type BrowserPoolService } from "$/browsers/mod.ts";
+import type { BrowserConfigId } from "$/core/branded.ts";
+import { executeError, ExecuteErrorCode } from "$/platforms/mod.ts";
 import type { AccountInjector } from "$/projections/mod.ts";
 import type {
   Platform,
@@ -9,6 +11,7 @@ import type {
 
 export interface PlatformDependencies<P extends PlatformTypes> {
   readonly account: P["account"];
+  readonly preferredConfigId: BrowserConfigId | undefined;
   readonly pool: BrowserPoolService;
   readonly injector: AccountInjector<P["event"]>;
 }
@@ -29,7 +32,11 @@ export const makePlatformLayer = <Id, P extends PlatformTypes, Actions, R = neve
     const pool = yield* BrowserPool;
     const state = yield* platform.State;
     const views = state.views(account);
-    const deps = { account, pool, injector: state.injectorFor(account) };
+    let preferred = account.browserBindings[0]?.configId;
+    const deps = {
+      account, pool, injector: state.injectorFor(account),
+      get preferredConfigId() { return preferred; },
+    };
 
     if (config.sync) yield* Effect.forkScoped(config.sync(deps));
 
@@ -37,6 +44,15 @@ export const makePlatformLayer = <Id, P extends PlatformTypes, Actions, R = neve
       scope,
       identity,
       participantId: account.id,
+      preferBrowser: (id?: BrowserConfigId) => Effect.suspend(() => {
+        if (id !== undefined && !account.browserBindings.some((b) => b.configId === id)) {
+          return Effect.fail(executeError(
+            ExecuteErrorCode("browser:unbound"), "No matching browser binding for this account",
+          ));
+        }
+        preferred = id ?? account.browserBindings[0]?.configId;
+        return Effect.void;
+      }),
       inbox: views.inbox,
       thread: (id) => Effect.map(views.thread(id), Option.fromNullishOr),
       contact: (id) => Effect.map(views.contact(id), Option.fromNullishOr),

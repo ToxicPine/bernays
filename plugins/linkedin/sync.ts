@@ -525,18 +525,17 @@ const observeInbox = async (
  * - Inbox sync: every cycle (2 min)
  * - Profile viewing mode: once on startup, then every 30th cycle
  */
-export const makeLinkedInSync = ({
-  account,
-  pool,
-  injector: injection,
-}: PlatformDependencies<LinkedInTypes>): Effect.Effect<never> =>
+export const makeLinkedInSync = (
+  deps: PlatformDependencies<LinkedInTypes>,
+): Effect.Effect<never> =>
   Effect.gen(function* () {
-    const configId = account.browserBindings[0]?.configId;
-    if (!configId) {
+    const { account, pool, injector: injection } = deps;
+    if (!account.browserBindings.length) {
       yield* Effect.logWarning("LinkedIn Sync: No Browser Bindings Available");
       return yield* Effect.never;
     }
 
+    let previousConfigId: string | undefined;
     let cycle = 0;
     let profileViewingMode: LinkedInProfileViewingMode = "full";
     const seenMessages = new Set<string>();
@@ -544,6 +543,12 @@ export const makeLinkedInSync = ({
 
     yield* Effect.repeat(
       Effect.gen(function* () {
+        const configId = deps.preferredConfigId;
+        if (!configId) return;
+        if (previousConfigId !== configId) {
+          previousConfigId = configId;
+          cycle = 0;
+        }
         cycle++;
         yield* Effect.logDebug(`LinkedIn Sync Cycle ${cycle}`);
 

@@ -36,7 +36,7 @@ async function main() {
   if (config.runSockpuppet) {
     const deployment = Layer.merge(
       linkedInPlatform.stateLayer,
-      createBrowserLayer(configStore, account),
+      createBrowserLayer(configStore),
     ).pipe(Layer.provideMerge(eventStoreLayer));
     const program = runWithSockpuppet(sockpuppet, account);
     await Effect.runPromise(Effect.provide(program, deployment));

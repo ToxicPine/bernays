@@ -895,9 +895,16 @@ It passes the account, browser pool and writer to the plugin's action factory
 and optional sync fiber. Only the account's platform service reaches the
 sockpuppet.
 
-The [reference worker](agents/src/runtime.ts) launches the first bound browser
-when enabled and releases the session on exit. A LinkedIn sync fiber observes
-that account's inbox and session. It can report membership changes independently
+The [reference worker](agents/src/browser-layer.ts) starts each browser on
+first use and releases its sessions on exit. Each additional browser can
+incur a Browserbase charge. The first binding is the initial default.
+Calling `yield* platform.preferBrowser(mobileId)` changes the default for
+future actions and the next sync cycle on that service instance. In-flight
+work keeps its session. Call `yield* platform.preferBrowser()` to reset.
+An action's `preferConfigId` overrides the default for that call alone.
+Only browsers bound to the account can be selected.
+
+A LinkedIn sync fiber observes that account's inbox and session. It can report membership changes independently
 of new messages. A plugin fed entirely through HTTP can omit sync.
 
 ### Journal
