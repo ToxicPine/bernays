@@ -9,7 +9,7 @@ import {
   Scope,
   ThreadId,
 } from "@bernays/server/core";
-import { CorrelationMetadataSchema } from "@bernays/server/events";
+import { accountFields, CorrelationMetadataSchema } from "@bernays/server/events";
 import {
   AnchorMessageObservedBase,
   MessageObservedBase,
@@ -49,7 +49,6 @@ export const LinkedInAuthObservedSchema = CorrelationMetadataSchema.extend({
   scope: linkedInScopeSchema,
   type: z.literal("AuthObserved"),
   configId: z.string().transform(BrowserConfigId),
-  participantId: participantIdSchema("linkedin"),
   status: z.enum(["authenticated", "expired", "challenged", "unknown"]),
   challengeType: z
     .enum([
@@ -150,13 +149,12 @@ export type LinkedInMessageObserved = z.infer<
 >;
 
 /**
- * Consequence of the sockpuppet sending a message.
+ * Action receipt. Only sync knows the message URN needed for graph identity.
  */
 export const LinkedInMessageSentSchema = CorrelationMetadataSchema.extend({
   scope: linkedInScopeSchema,
   type: z.literal("MessageSent"),
   threadId: z.string().transform(ThreadId),
-  canonicalId: z.string().transform(CanonicalId),
   content: z.string(),
 });
 
@@ -371,7 +369,6 @@ export const LinkedInConversationsSyncedSchema = CorrelationMetadataSchema
   .extend({
     scope: linkedInScopeSchema,
     type: z.literal("ConversationsSynced"),
-    participantId: participantIdSchema("linkedin"),
     threadCount: z.number(),
     syncedAt: z.string(),
   });
@@ -384,32 +381,43 @@ export type LinkedInConversationsSynced = z.infer<
 // Event Union
 // =============================================================================
 
+/** Membership can change even when there are no new messages. */
+export const LinkedInConversationParticipantsObservedSchema = CorrelationMetadataSchema.extend({
+  scope: linkedInScopeSchema,
+  type: z.literal("ConversationParticipantsObserved"),
+  threadId: z.string().transform(ThreadId),
+  participants: LinkedInAnchorSchema.shape.participants,
+});
+
+const account = accountFields("linkedin");
+
 export const LinkedInEventSchema = z.discriminatedUnion("type", [
   // Auth
-  LinkedInAuthObservedSchema,
-  LinkedInTwoFactorChallengeObservedSchema,
-  LinkedInTwoFactorResultObservedSchema,
+  LinkedInAuthObservedSchema.extend(account),
+  LinkedInTwoFactorChallengeObservedSchema.extend(account),
+  LinkedInTwoFactorResultObservedSchema.extend(account),
   // Messages
+  LinkedInConversationParticipantsObservedSchema,
   LinkedInAnchorMessageObservedSchema,
   LinkedInMessageObservedSchema,
-  LinkedInMessageSentSchema,
+  LinkedInMessageSentSchema.extend(account),
   LinkedInMessageMutatedSchema,
   // Connections
-  LinkedInConnectionRequestSentSchema,
-  LinkedInInvitationWithdrawnSchema,
-  LinkedInConnectionAcceptedSchema,
-  LinkedInConnectionRejectedSchema,
-  LinkedInConnectionStatusUnknownSchema,
+  LinkedInConnectionRequestSentSchema.extend(account),
+  LinkedInInvitationWithdrawnSchema.extend(account),
+  LinkedInConnectionAcceptedSchema.extend(account),
+  LinkedInConnectionRejectedSchema.extend(account),
+  LinkedInConnectionStatusUnknownSchema.extend(account),
   // Profile
-  LinkedInProfileViewedSchema,
-  LinkedInUserFollowedSchema,
+  LinkedInProfileViewedSchema.extend(account),
+  LinkedInUserFollowedSchema.extend(account),
   // Message requests
-  LinkedInMessageRequestSentSchema,
+  LinkedInMessageRequestSentSchema.extend(account),
   // Restrictions
-  LinkedInRestrictionObservedSchema,
-  LinkedInRestrictionClearedSchema,
+  LinkedInRestrictionObservedSchema.extend(account),
+  LinkedInRestrictionClearedSchema.extend(account),
   // Sync
-  LinkedInConversationsSyncedSchema,
+  LinkedInConversationsSyncedSchema.extend(account),
 ]);
 
 export type LinkedInEvent = z.infer<typeof LinkedInEventSchema>;

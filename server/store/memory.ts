@@ -1,8 +1,4 @@
-// store/memory.ts
-// In-memory EventStore implementation with reactive subscribe via PubSub
-
-import { Effect, Layer, PubSub, Stream } from "effect";
-import type { Scope } from "$/core/branded.ts";
+import { Effect, Layer, Stream, SubscriptionRef } from "effect";
 import {
   type EventStoreQuery,
   type EventStoreService,
@@ -11,20 +7,13 @@ import {
 } from "./types.ts";
 import { createEventIndex, indexEvent } from "./utils.ts";
 
-/**
- * In-memory EventStore Layer with reactive subscribe.
- *
- * Uses an Effect PubSub to deliver events to subscribers on append.
- * Scoped — the PubSub is created when the layer is built and shut down
- * when the scope closes.
- */
 export const EventStoreInMemory: Layer.Layer<EventStoreTag> = Layer.effect(
   EventStoreTag,
   Effect.gen(function* () {
     const events: StorableEvent[] = [];
-    const seen = new Set<string>();
+    const positions = new Map<string, number>();
     const index = createEventIndex<StorableEvent>();
-    const pubsub = yield* PubSub.unbounded<readonly StorableEvent[]>();
+    const length = yield* SubscriptionRef.make(0);
 
     const fetch = (
       query?: EventStoreQuery,
@@ -54,29 +43,29 @@ export const EventStoreInMemory: Layer.Layer<EventStoreTag> = Layer.effect(
       fetch,
 
       append: (newEvents) =>
-        Effect.gen(function* () {
+        SubscriptionRef.update(length, () => {
           for (const event of newEvents) {
-            if (seen.has(event.eventId)) continue;
-            seen.add(event.eventId);
+            if (positions.has(event.eventId)) continue;
             events.push(event);
+            positions.set(event.eventId, events.length);
             indexEvent(event, index);
           }
-          if (newEvents.length > 0) {
-            yield* PubSub.publish(pubsub, newEvents);
-          }
+          return events.length;
         }),
 
-      subscribe: (scope: Scope, since?: string) =>
-        Stream.fromPubSub(pubsub).pipe(
-          Stream.map((chunk) =>
-            chunk.filter((e) => {
-              if (e.scope !== scope) return false;
-              if (since && e.timestamp <= since) return false;
-              return true;
-            })
-          ),
-          Stream.filter((chunk) => chunk.length > 0),
-        ),
+      subscribe: (scope, after) =>
+        Stream.suspend(() => {
+          let offset = after ? positions.get(after) ?? 0 : 0;
+          // changes includes the current length, covering the gap after fetch.
+          return SubscriptionRef.changes(length).pipe(
+            Stream.map((end) => {
+              const chunk = events.slice(offset, end);
+              offset = end;
+              return chunk.filter((event) => event.scope === scope);
+            }),
+            Stream.filter((chunk) => chunk.length > 0),
+          );
+        }),
     };
 
     return service;

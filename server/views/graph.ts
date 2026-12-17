@@ -138,7 +138,7 @@ export interface NodeState {
  */
 export interface GraphState {
   readonly nodes: Map<string, NodeState>;
-  readonly children: Map<string, string[]>;
+  readonly children: Map<string, Set<string>>;
 }
 
 // Graph Incremental Primitives
@@ -170,25 +170,9 @@ export const applyGraphEvent = (
 
   const parsed = result.data;
 
-  if (parsed.kind === "anchor") {
-    if (!state.nodes.has(parsed.canonicalId)) {
-      state.nodes.set(parsed.canonicalId, {
-        message: parsed,
-        deleted: false,
-      });
-    }
-  } else if (parsed.kind === "reply") {
-    if (!state.nodes.has(parsed.canonicalId)) {
-      state.nodes.set(parsed.canonicalId, {
-        message: parsed,
-        deleted: false,
-      });
-
-      const children = state.children.get(parsed.predecessorId) ?? [];
-      children.push(parsed.canonicalId);
-      state.children.set(parsed.predecessorId, children);
-    }
-  } else if (parsed.kind === "mutation") {
+  if (parsed.kind !== "mutation") {
+    addGraphMessage(state, parsed);
+  } else {
     const node = state.nodes.get(parsed.canonicalId);
     if (node) {
       if (parsed.mutation === "deleted") {
@@ -198,6 +182,39 @@ export const applyGraphEvent = (
       }
     }
   }
+};
+
+/** Observers can see the same message with different predecessors. */
+export const addGraphMessage = (state: GraphState, message: GraphMessage): NodeState => {
+  const { canonicalId } = message;
+  let node = state.nodes.get(canonicalId);
+  if (!node) {
+    node = { message, deleted: false };
+    state.nodes.set(canonicalId, node);
+  }
+  if (message.kind === "reply") {
+    const children = state.children.get(message.predecessorId) ?? new Set<string>();
+    children.add(canonicalId);
+    state.children.set(message.predecessorId, children);
+  }
+  return node;
+};
+
+/** A hidden predecessor need not hide its descendants. Policies belong to the plugin. */
+export const threadNodes = (
+  state: GraphState,
+  roots: Iterable<CanonicalIdType>,
+  visible: (message: GraphMessage) => boolean = () => true,
+): GraphNode[] => {
+  const result: GraphNode[] = [];
+  const pending = new Set<string>(roots);
+  for (const id of pending) {
+    const node = state.nodes.get(id);
+    if (!node) continue;
+    if (visible(node.message)) result.push(node);
+    for (const child of state.children.get(id) ?? []) pending.add(child);
+  }
+  return result.sort((a, b) => a.message.timestamp.localeCompare(b.message.timestamp));
 };
 
 /**
@@ -231,21 +248,10 @@ export function materializeThreadGraphs<
 
   for (const root of roots) {
     const rootMsg = root.message;
-    const threadNodes = collectThreadNodes(
-      state.nodes,
-      state.children,
-      rootMsg.canonicalId,
-    );
-    threadNodes.sort((a, b) =>
-      a.message.timestamp.localeCompare(b.message.timestamp)
-    );
+    const nodes = threadNodes(state, [rootMsg.canonicalId]);
+    const lastActivity = nodes[nodes.length - 1].message.timestamp;
 
-    const lastActivity = threadNodes.reduce(
-      (max, n) => (n.message.timestamp > max ? n.message.timestamp : max),
-      root.message.timestamp,
-    );
-
-    const graphNodes: GraphNode<TMessage>[] = threadNodes.map((n) => ({
+    const graphNodes: GraphNode<TMessage>[] = nodes.map((n) => ({
       message: n.message as TMessage,
       deleted: n.deleted,
       editedContent: n.editedContent,
@@ -368,26 +374,6 @@ export interface GraphNodeView {
 }
 
 // Internal Helpers
-
-const collectThreadNodes = (
-  nodes: Map<string, NodeState>,
-  children: Map<string, string[]>,
-  rootId: string,
-): NodeState[] => {
-  const result: NodeState[] = [];
-  const queue = [rootId];
-
-  while (queue.length > 0) {
-    const id = queue.shift()!;
-    const node = nodes.get(id);
-    if (node) {
-      result.push(node);
-      queue.push(...(children.get(id) ?? []));
-    }
-  }
-
-  return result;
-};
 
 const walkToRoot = (
   nodes: Map<string, { predecessorId?: string; isAnchor: boolean }>,

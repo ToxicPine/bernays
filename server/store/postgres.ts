@@ -8,7 +8,6 @@
 
 import postgres from "postgres";
 import { Duration, Effect, Layer, PubSub, Schedule, Stream } from "effect";
-import type { Scope } from "$/core/branded.ts";
 import {
   createEventStoreError,
   type EventStoreError,
@@ -64,6 +63,7 @@ const ensureSetup = async (
   await sql.unsafe(`
     create table if not exists ${qt} (
       event_id uuid primary key,
+      position bigint generated always as identity unique,
       ts timestamptz not null,
       scope text not null,
       type text not null,
@@ -75,7 +75,7 @@ const ensureSetup = async (
 
   await sql.unsafe(`create index if not exists ${table}_ts_idx on ${qt} (ts)`);
   await sql.unsafe(
-    `create index if not exists ${table}_scope_ts_idx on ${qt} (scope, ts)`,
+    `create index if not exists ${table}_scope_position_idx on ${qt} (scope, position)`,
   );
   await sql.unsafe(
     `create index if not exists ${table}_type_ts_idx on ${qt} (type, ts)`,
@@ -103,16 +103,6 @@ const payloadsFromRows = (rows: unknown): StorableEvent[] => {
   return out;
 };
 
-/**
- * Create a Postgres-backed EventStore Layer with reactive subscribe.
- *
- * Subscribe is implemented via internal polling: a background fiber queries
- * for new events on a short interval (default 1s) and publishes them to a
- * PubSub. Subscribers receive scope-filtered chunks.
- *
- * The SQL connection, poll fiber, and PubSub are all scoped to the layer's
- * lifetime.
- */
 export const EventStorePostgres = (
   options: PostgresEventStoreOptions & {
     /** Poll interval for subscribe. Default: 1 second. */
@@ -138,8 +128,13 @@ export const EventStorePostgres = (
               max: maxConnections,
               onnotice: () => {},
             });
-            await ensureSetup(client, schema, table);
-            return client;
+            try {
+              await ensureSetup(client, schema, table);
+              return client;
+            } catch (error) {
+              await client.end();
+              throw error;
+            }
           },
           catch: (err) =>
             createEventStoreError(
@@ -161,13 +156,13 @@ export const EventStorePostgres = (
             switch (q.type) {
               case "all": {
                 const rows = await sql.unsafe(
-                  `select payload from ${qt} order by ts asc, event_id asc`,
+                  `select payload from ${qt} order by position`,
                 );
                 return payloadsFromRows(rows);
               }
               case "since": {
                 const rows = await sql.unsafe(
-                  `select payload from ${qt} where ts >= $1 order by ts asc, event_id asc`,
+                  `select payload from ${qt} where ts >= $1 order by position`,
                   [q.timestamp],
                 );
                 return payloadsFromRows(rows);
@@ -178,21 +173,21 @@ export const EventStorePostgres = (
                   ? [q.scope, q.since]
                   : [q.scope];
                 const rows = await sql.unsafe(
-                  `select payload from ${qt} where scope = $1 ${sinceCond} order by ts asc, event_id asc`,
+                  `select payload from ${qt} where scope = $1 ${sinceCond} order by position`,
                   params,
                 );
                 return payloadsFromRows(rows);
               }
               case "byCorrelation": {
                 const rows = await sql.unsafe(
-                  `select payload from ${qt} where correlation_id = $1 order by ts asc, event_id asc`,
+                  `select payload from ${qt} where correlation_id = $1 order by position`,
                   [q.correlationId],
                 );
                 return payloadsFromRows(rows);
               }
               case "byIntent": {
                 const rows = await sql.unsafe(
-                  `select payload from ${qt} where intent_id = $1 order by ts asc, event_id asc`,
+                  `select payload from ${qt} where intent_id = $1 order by position`,
                   [q.intentId],
                 );
                 return payloadsFromRows(rows);
@@ -203,20 +198,24 @@ export const EventStorePostgres = (
             createEventStoreError("QueryFailed", "Failed to fetch events", err),
         });
 
+      // A wake-up carries no data. One pending signal covers any number of commits.
+      const commits = yield* PubSub.sliding<void>(1);
       const appendToStore = (
         events: readonly StorableEvent[],
       ): Effect.Effect<void, EventStoreError> =>
         Effect.tryPromise({
           try: async () => {
             await sql.begin(async (tx) => {
+              // Serialize position allocation through commit. A sequence alone
+              // would let a later writer commit before an earlier position.
+              await tx.unsafe("select pg_advisory_xact_lock($1::regclass::oid::bigint)", [qt]);
               for (const event of events) {
                 const correlationId = getCorrelationId(event);
                 const intentId = getIntentId(event);
                 await tx.unsafe(
                   `insert into ${qt}
                     (event_id, ts, scope, type, correlation_id, intent_id, payload)
-                  values
-                    ($1, $2, $3, $4, $5, $6, $7)
+                  values ($1, $2, $3, $4, $5, $6, $7)
                   on conflict (event_id) do nothing`,
                   [
                     event.eventId,
@@ -239,65 +238,39 @@ export const EventStorePostgres = (
             ),
         });
 
-      const pubsub = yield* PubSub.unbounded<readonly StorableEvent[]>();
-
-      // Track the latest timestamp we've seen across ALL scopes.
-      let cursor: string | undefined;
-
-      const initResult = yield* fetch({ type: "all" }).pipe(Effect.orDie);
-      if (initResult.length > 0) {
-        cursor = initResult[initResult.length - 1].timestamp;
-      }
-
-      // Background poll fiber: queries for new events and publishes to PubSub.
-      yield* Effect.gen(function* () {
-        const result = yield* fetch(
-          cursor ? { type: "since", timestamp: cursor } : { type: "all" },
-        );
-
-        const newEvents = cursor
-          ? result.filter((e) => e.timestamp > cursor!)
-          : result;
-
-        if (newEvents.length > 0) {
-          cursor = newEvents[newEvents.length - 1].timestamp;
-          yield* PubSub.publish(pubsub, newEvents);
-        }
-      }).pipe(
-        Effect.catch((err) =>
-          Effect.logWarning("EventStore poll failed", { error: err })
-        ),
-        Effect.repeat(Schedule.spaced(interval)),
-        Effect.forkScoped,
-      );
-
       const service: EventStoreService = {
         fetch,
-
-        append: (events) =>
-          Effect.gen(function* () {
-            yield* appendToStore(events);
-            if (events.length > 0) {
-              yield* PubSub.publish(pubsub, events);
-              // Advance cursor so the poll fiber doesn't re-deliver.
-              const last = events[events.length - 1];
-              if (!cursor || last.timestamp > cursor) {
-                cursor = last.timestamp;
-              }
-            }
-          }),
-
-        subscribe: (scope: Scope, since?: string) =>
-          Stream.fromPubSub(pubsub).pipe(
-            Stream.map((chunk) =>
-              chunk.filter((e) => {
-                if (e.scope !== scope) return false;
-                if (since && e.timestamp <= since) return false;
-                return true;
-              })
-            ),
-            Stream.filter((chunk) => chunk.length > 0),
-          ),
+        append: (events) => events.length
+          ? appendToStore(events).pipe(Effect.tap(() => PubSub.publish(commits, undefined)))
+          : Effect.void,
+        subscribe: (scope, after) =>
+          Stream.unwrap(Effect.gen(function* () {
+            const changes = yield* PubSub.subscribe(commits);
+            let cursor = after;
+            const poll = Effect.tryPromise({
+              try: async () => {
+                const rows = await sql.unsafe(
+                  `select event_id, payload from ${qt}
+                   where scope = $1 and position > coalesce(
+                     (select position from ${qt} where event_id = $2), 0
+                   ) order by position`,
+                  [scope, cursor ?? null],
+                );
+                const events = payloadsFromRows(rows);
+                if (rows.length) cursor = rows[rows.length - 1].event_id;
+                return events;
+              },
+              catch: (err) => createEventStoreError("QueryFailed", "Poll failed", err),
+            }).pipe(
+              Effect.tapError((err) => Effect.logWarning("EventStore poll failed", err)),
+              Effect.retry(Schedule.spaced(interval)),
+            );
+            return Stream.tick(interval).pipe(
+              Stream.merge(Stream.fromSubscription(changes)),
+              Stream.mapEffect(() => poll),
+              Stream.filter((chunk) => chunk.length > 0),
+            );
+          })),
       };
 
       return service;

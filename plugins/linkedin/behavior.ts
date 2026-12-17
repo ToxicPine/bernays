@@ -5,19 +5,13 @@ import {
   type BrowserConfigId,
   ParticipantId,
   type ParticipantId as ParticipantIdType,
-  ParticipantIdFromString,
-  ThreadId,
+  type ThreadId,
 } from "@bernays/server/core";
 import {
+  addGraphMessage,
   applyGraphEvent,
   calculateUnreadCount,
-  emptyGraphState as _emptyGraphState,
-  type GraphMessage,
-  GraphReplySchema,
-  graphNodesToMessages,
-  type GraphState as _GraphState,
-  materializeThreadGraphs,
-  type ThreadGraph,
+  threadNodes,
 } from "@bernays/server/views";
 import type { PlatformBehavior } from "@bernays/server/platforms";
 
@@ -38,7 +32,9 @@ import type { LinkedInContact } from "./contact.ts";
 import {
   type BrowserStatusState,
   type ContactState,
+  emptyAccountState,
   emptyLinkedInState,
+  type LinkedInAccountState,
   type LinkedInPluginState,
 } from "./state.ts";
 
@@ -49,7 +45,7 @@ export type { LinkedInPluginState } from "./state.ts";
 // =============================================================================
 
 const getOrCreateBrowser = (
-  state: LinkedInPluginState,
+  state: LinkedInAccountState,
   configId: string,
 ): BrowserStatusState => {
   let bs = state.browserStatus.get(configId);
@@ -60,41 +56,64 @@ const getOrCreateBrowser = (
   return bs;
 };
 
-const getOrCreateContact = (
-  state: LinkedInPluginState,
-  id: string,
-): ContactState => {
-  let c = state.contacts.get(id);
-  if (!c) {
-    // Extract memberId from participant ID string "linkedin:ABC123"
-    const memberId = id.includes(":") ? id.split(":").slice(1).join(":") : id;
-    c = { memberId };
-    state.contacts.set(id, c);
+const contactId = (id: string) => ParticipantId("linkedin", id.replace(/^linkedin:/, ""));
+
+const getOrCreateContact = (state: LinkedInAccountState, id: string): ContactState => {
+  const key = contactId(id);
+  let contact = state.contacts.get(key);
+  if (!contact) {
+    contact = {};
+    state.contacts.set(key, contact);
   }
-  return c;
+  return contact;
 };
 
-const toLinkedInThread = (
-  graph: ThreadGraph<LinkedInScope, GraphMessage, LinkedInAnchor>,
-  participantId: ParticipantIdType<"linkedin">,
-): LinkedInThread => {
-  const messages = graphNodesToMessages(graph.nodes).map((m) => ({
-    id: m.canonicalId,
-    senderId: ParticipantIdFromString<"linkedin">(m.senderId),
-    content: m.content,
-    timestamp: m.timestamp,
-  }));
-  const unreadCount = calculateUnreadCount(messages, participantId);
+type MessageEvent = Extract<LinkedInEvent, { threadId: ThreadId }>;
 
-  return {
-    threadId: graph.id,
-    messages,
-    participants: graph.anchor.participants.map((id) => ({ id })),
-    anchor: graph.anchor,
-    unreadCount,
-    isSponsored: false,
-    lastActivity: graph.lastActivity,
-  };
+const applyMessage = (platform: LinkedInPluginState, event: MessageEvent): void => {
+  // A send receipt has no stable message identity. Only observations create nodes.
+  if (event.type === "MessageSent") return;
+  const { graph, conversations } = platform;
+  const id = event.threadId;
+  let conversation = conversations.get(id);
+  if (!conversation) {
+    conversation = {
+      anchor: { conversationId: id, participants: [] },
+      roots: new Set(),
+      lastReplyAt: new Map(),
+    };
+    conversations.set(id, conversation);
+  }
+
+  if (event.type === "ConversationParticipantsObserved") {
+    if (!conversation.membershipObservedAt || event.timestamp >= conversation.membershipObservedAt) {
+      conversation.anchor = { ...conversation.anchor, participants: event.participants };
+      conversation.membershipObservedAt = event.timestamp;
+    }
+    return;
+  }
+  const existing = graph.nodes.get(event.canonicalId);
+  if (existing && existing.message.threadId !== id) return;
+  if (event.type === "MessageMutated") {
+    applyGraphEvent(graph, event);
+    return;
+  }
+
+  if (event.type === "AnchorMessageObserved") {
+    // A replayed message may carry an old participant list.
+    if (!conversation.membershipObservedAt && !conversation.roots.size) {
+      conversation.anchor = event.anchor;
+    }
+    conversation.roots.add(event.canonicalId);
+  }
+
+  addGraphMessage(graph, event);
+  if (event.kind === "reply") {
+    const replies = conversation.lastReplyAt;
+    if ((replies.get(event.senderId) ?? "") < event.timestamp) {
+      replies.set(event.senderId, event.timestamp);
+    }
+  }
 };
 
 /** Count invites in the last 7 days from a list of timestamps */
@@ -116,9 +135,14 @@ const countWeeklyInvites = (
 // Apply Event — single event reducer (mutates state in place)
 // =============================================================================
 
-const applyEvent = (state: LinkedInPluginState, event: LinkedInEvent): void => {
-  // Always delegate to graph (handles anchor/reply/mutation events)
-  applyGraphEvent(state.graph, event);
+const applyEvent = (platform: LinkedInPluginState, event: LinkedInEvent): void => {
+  if ("threadId" in event) return applyMessage(platform, event);
+
+  let state = platform.accounts.get(event.accountId);
+  if (!state) {
+    state = emptyAccountState();
+    platform.accounts.set(event.accountId, state);
+  }
 
   switch (event.type) {
     // ── Auth events ───────────────────────────────────────────────
@@ -142,95 +166,6 @@ const applyEvent = (state: LinkedInPluginState, event: LinkedInEvent): void => {
     case "TwoFactorChallengeObserved":
     case "TwoFactorResultObserved":
       // Informational — auth state captured by AuthObserved
-      break;
-
-    // ── Message events ────────────────────────────────────────────
-    case "AnchorMessageObserved": {
-      // Map conversationId → canonicalId (which becomes the graph thread ID)
-      if (event.anchor.conversationId) {
-        state.conversationThreadMap.set(
-          event.anchor.conversationId,
-          event.canonicalId,
-        );
-      }
-      // Track contacts from participants
-      for (const pid of event.anchor.participants) {
-        const c = getOrCreateContact(state, pid);
-        if (!c.lastInteraction || event.timestamp > c.lastInteraction) {
-          c.lastInteraction = event.timestamp;
-        }
-        // Participants in a DM are likely 1st degree
-        if (!c.connectionDegree) {
-          c.connectionDegree = "1st";
-        }
-      }
-      break;
-    }
-
-    case "MessageObserved": {
-      // Track reply directionality
-      if (event.senderId) {
-        const c = getOrCreateContact(state, event.senderId);
-        if (!c.lastInteraction || event.timestamp > c.lastInteraction) {
-          c.lastInteraction = event.timestamp;
-        }
-        // If the sender is NOT us, mark as replied
-        // (We can't know who "us" is here — that's handled in materializeContact
-        //  by checking hasReplied based on the account's participantId)
-        c.hasReplied = true;
-        c.lastReplyAt = event.timestamp;
-      }
-      break;
-    }
-
-    case "MessageSent": {
-      // Manually add to graph as a reply node (MessageSent lacks `kind` so
-      // applyGraphEvent ignores it). Find the last node in this thread and
-      // chain to it.
-      const sentCanonicalId = event.canonicalId;
-      const sentThreadId = String(event.threadId);
-
-      // Resolve the graph thread ID from conversation ID
-      const graphThreadId = state.conversationThreadMap.get(sentThreadId);
-      if (graphThreadId && !state.graph.nodes.has(sentCanonicalId)) {
-        // Find the last node in this thread for predecessorId
-        let lastNodeId = graphThreadId;
-        const visited = new Set<string>();
-        const findLast = (nodeId: string): string => {
-          if (visited.has(nodeId)) return nodeId;
-          visited.add(nodeId);
-          const children = state.graph.children.get(nodeId) ?? [];
-          if (children.length === 0) return nodeId;
-          return findLast(children[children.length - 1]);
-        };
-        lastNodeId = findLast(graphThreadId);
-
-        // Build a proper GraphReply via schema parse
-        const syntheticReply = GraphReplySchema.parse({
-          kind: "reply",
-          scope: LINKEDIN_SCOPE,
-          type: "MessageObserved",
-          eventId: event.eventId,
-          timestamp: event.timestamp,
-          canonicalId: sentCanonicalId,
-          senderId: "",
-          predecessorId: lastNodeId,
-          content: event.content,
-        });
-
-        state.graph.nodes.set(sentCanonicalId, {
-          message: syntheticReply,
-          deleted: false,
-        });
-        const children = state.graph.children.get(lastNodeId) ?? [];
-        children.push(sentCanonicalId);
-        state.graph.children.set(lastNodeId, children);
-      }
-      break;
-    }
-
-    case "MessageMutated":
-      // Graph already handled via applyGraphEvent
       break;
 
     // ── Connection events ─────────────────────────────────────────
@@ -289,7 +224,10 @@ const applyEvent = (state: LinkedInPluginState, event: LinkedInEvent): void => {
     // ── Profile events ────────────────────────────────────────────
     case "ProfileViewed": {
       const c = getOrCreateContact(state, event.targetUserId);
-      if (event.profileUrl) c.profileUrl = event.profileUrl;
+      if (event.profileUrl) {
+        const id = contactId(event.targetUserId);
+        platform.contacts.set(id, { profileUrl: event.profileUrl });
+      }
       if (!c.lastInteraction || event.viewedAt > c.lastInteraction) {
         c.lastInteraction = event.viewedAt;
       }
@@ -336,33 +274,51 @@ const applyEvent = (state: LinkedInPluginState, event: LinkedInEvent): void => {
 // View Materialization — pure projections from accumulated state
 // =============================================================================
 
-const materializeInbox = (
-  state: LinkedInPluginState,
-  participantId: ParticipantIdType<"linkedin">,
-): LinkedInInbox => {
-  const threads = materializeThreadGraphs<
-    LinkedInScope,
-    GraphMessage,
-    LinkedInAnchor
-  >(
-    LINKEDIN_SCOPE,
-    state.graph,
+// LinkedIn group members can read the entire conversation, including prior history.
+// Check membership before traversing the graph or exposing any thread metadata.
+const materializeThread = (
+  platform: LinkedInPluginState,
+  viewerId: ParticipantIdType<"linkedin">,
+  threadId: ThreadId,
+  since?: string,
+): LinkedInThread | undefined => {
+  const conversation = platform.conversations.get(threadId);
+  if (!conversation?.anchor.participants.includes(viewerId)) return;
+  const { anchor, roots } = conversation;
+  // A time filter narrows the messages, never the membership history.
+  const nodes = threadNodes(platform.graph, roots, (message) =>
+    message.threadId === threadId && (!since || message.timestamp >= since)
   );
+  const messages = nodes.filter((node) => !node.deleted).map(({ message, editedContent }) => ({
+    id: message.canonicalId,
+    senderId: message.senderId,
+    content: editedContent ?? message.content,
+    timestamp: message.timestamp,
+  }));
+  if (!messages.length) return;
+  return {
+    threadId,
+    anchor: { ...anchor, participants: [...anchor.participants] },
+    participants: anchor.participants.map((id) => ({ id })),
+    messages,
+    lastActivity: messages[messages.length - 1].timestamp,
+    unreadCount: calculateUnreadCount(messages, viewerId),
+    isSponsored: false,
+  };
+};
 
+const materializeInbox = (
+  platform: LinkedInPluginState,
+  participantId: ParticipantIdType<"linkedin">,
+  since?: string,
+): LinkedInInbox => {
+  const state = platform.accounts.get(participantId) ?? emptyAccountState();
   const byThreadId: Record<string, LinkedInIndexMeta> = {};
-  for (const thread of threads.values()) {
-    const messages = graphNodesToMessages(thread.nodes).map((m) => ({
-      id: m.canonicalId,
-      senderId: ParticipantIdFromString<"linkedin">(m.senderId),
-      content: m.content,
-      timestamp: m.timestamp,
-    }));
-    const unreadCount = calculateUnreadCount(messages, participantId);
-    byThreadId[thread.id] = {
-      lastActivity: thread.lastActivity,
-      unreadCount,
-      isSponsored: false,
-    };
+  for (const id of platform.conversations.keys()) {
+    const thread = materializeThread(platform, participantId, id, since);
+    if (!thread) continue;
+    const { lastActivity, unreadCount, isSponsored } = thread;
+    byThreadId[thread.threadId] = { lastActivity, unreadCount, isSponsored };
   }
 
   // Count pending invitations (status === "pending")
@@ -382,46 +338,16 @@ const materializeInbox = (
     byThreadId,
     pendingInvitations: pendingCount,
     weeklyInvitesRemaining,
-    syncedAt: state.lastSyncedAt ?? new Date().toISOString(),
+    syncedAt: state.lastSyncedAt,
   };
 };
 
-const materializeThread = (
-  state: LinkedInPluginState,
-  threadId: ThreadId,
-): LinkedInThread | undefined => {
-  const threads = materializeThreadGraphs<
-    LinkedInScope,
-    GraphMessage,
-    LinkedInAnchor
-  >(
-    LINKEDIN_SCOPE,
-    state.graph,
-  );
-
-  // Direct lookup by graph thread ID (canonical hash)
-  let thread = threads.get(threadId);
-
-  // Fallback: try looking up by conversation ID via the mapping
-  if (!thread) {
-    const mappedCanonicalId = state.conversationThreadMap.get(String(threadId));
-    if (mappedCanonicalId) {
-      thread = threads.get(ThreadId(mappedCanonicalId));
-    }
-  }
-
-  if (!thread) return undefined;
-
-  // Use empty participant as fallback; the platform service passes the real one
-  const participantId = ParticipantId("linkedin", "");
-  return toLinkedInThread(thread, participantId);
-};
-
 const materializeBrowsers = (
-  state: LinkedInPluginState,
+  platform: LinkedInPluginState,
   account: LinkedInAccount,
   runningConfigIds: ReadonlySet<BrowserConfigId>,
 ): readonly LinkedInBrowser[] => {
+  const state = platform.accounts.get(account.id) ?? emptyAccountState();
   const now = new Date();
   const weeklyInvitesSent = countWeeklyInvites(
     state.weeklyInviteTimestamps,
@@ -475,40 +401,41 @@ const materializeBrowsers = (
 };
 
 const materializeContact = (
-  state: LinkedInPluginState,
+  platform: LinkedInPluginState,
+  viewerId: ParticipantIdType<"linkedin">,
   participantId: ParticipantIdType<"linkedin">,
 ): LinkedInContact | undefined => {
-  const c = state.contacts.get(String(participantId));
-  if (!c) return undefined;
-
-  // Only return if we have some useful info
-  const hasInfo = c.firstName || c.lastName || c.headline || c.profileUrl ||
-    c.lastInteraction || c.connectionDegree || c.memberId || c.publicIdentifier;
-  if (!hasInfo) return undefined;
-
+  const relationship = platform.accounts.get(viewerId)?.contacts.get(participantId);
+  let lastInteraction = relationship?.lastInteraction;
+  let lastReplyAt: string | undefined;
+  let sharedConversation = false;
+  let direct = false;
+  for (const { anchor, roots, lastReplyAt: replies } of platform.conversations.values()) {
+    if (!anchor.participants.includes(viewerId) || !anchor.participants.includes(participantId)) {
+      continue;
+    }
+    sharedConversation = true;
+    if (anchor.participants.length === 2) direct = true;
+    for (const root of roots) {
+      const timestamp = platform.graph.nodes.get(root)?.message.timestamp;
+      if (timestamp && (!lastInteraction || timestamp > lastInteraction)) lastInteraction = timestamp;
+    }
+    const reply = replies.get(participantId);
+    if (reply && (!lastInteraction || reply > lastInteraction)) lastInteraction = reply;
+    if (reply && viewerId !== participantId && (!lastReplyAt || reply > lastReplyAt)) {
+      lastReplyAt = reply;
+    }
+  }
+  if (!relationship && !sharedConversation) return;
   return {
     id: participantId,
-    name: c.firstName && c.lastName
-      ? `${c.firstName} ${c.lastName}`
-      : c.firstName ?? c.lastName,
-    publicIdentifier: c.publicIdentifier,
-    memberId: c.memberId,
-    firstName: c.firstName,
-    lastName: c.lastName,
-    headline: c.headline,
-    occupation: c.occupation,
-    company: c.company,
-    profilePictureUrl: c.profilePictureUrl,
-    profileUrl: c.profileUrl,
-    isOpenProfile: c.isOpenProfile,
-    isPremium: c.isPremium,
-    isJobSeeker: c.isJobSeeker,
-    connectionDegree: c.connectionDegree,
-    sharedGroups: c.sharedGroups,
-    sharedEvents: c.sharedEvents,
-    lastInteraction: c.lastInteraction,
-    hasReplied: c.hasReplied,
-    lastReplyAt: c.lastReplyAt,
+    memberId: participantId.slice("linkedin:".length),
+    ...platform.contacts.get(participantId),
+    ...relationship,
+    connectionDegree: relationship?.connectionDegree ?? (direct ? "1st" : undefined),
+    lastInteraction,
+    hasReplied: lastReplyAt ? true : undefined,
+    lastReplyAt,
   };
 };
 
@@ -516,7 +443,16 @@ const materializeContact = (
 // Behavior Export
 // =============================================================================
 
-export const linkedInBehavior: PlatformBehavior<
+export const linkedInBehavior = {
+  scope: LINKEDIN_SCOPE,
+  identity: "linkedin",
+  emptyState: emptyLinkedInState,
+  applyEvent,
+  materializeInbox,
+  materializeThread,
+  materializeBrowsers,
+  materializeContact,
+} satisfies PlatformBehavior<
   LinkedInScope,
   "linkedin",
   LinkedInEvent,
@@ -527,13 +463,4 @@ export const linkedInBehavior: PlatformBehavior<
   LinkedInBrowser,
   LinkedInContact,
   LinkedInPluginState
-> = {
-  scope: LINKEDIN_SCOPE,
-  identity: "linkedin",
-  emptyState: emptyLinkedInState,
-  applyEvent,
-  materializeInbox,
-  materializeThread,
-  materializeBrowsers,
-  materializeContact,
-};
+>;

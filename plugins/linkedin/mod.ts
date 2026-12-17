@@ -78,6 +78,7 @@ export { LINKEDIN_SCOPE, type LinkedInScope } from "./schemas.ts";
 // Schemas (events)
 export {
   type LinkedInAnchor,
+  LinkedInConversationParticipantsObservedSchema,
   type LinkedInAnchorMessageObserved,
   LinkedInAnchorMessageObservedSchema,
   LinkedInAnchorSchema,

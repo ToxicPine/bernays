@@ -64,20 +64,16 @@ const makeJournalService = (
   return {
     record: (input: JournalEntryInput) =>
       Effect.gen(function* () {
+        const { threadId, ...fields } = input;
         const entry: JournalEntry = {
+          ...fields,
           scope,
           type: "Entry",
           eventId: EventId(crypto.randomUUID()),
           correlationId: genCorrelationId(),
           timestamp: new Date().toISOString(),
           participantId,
-          kind: input.kind,
-          ...(input.threadId ? { threadId: ThreadId(input.threadId) } : {}),
-          ...Object.fromEntries(
-            Object.entries(input).filter(
-              ([key]) => key !== "kind" && key !== "threadId",
-            ),
-          ),
+          ...(threadId ? { threadId: ThreadId(threadId) } : {}),
         };
 
         yield* injector.append(entry).pipe(
@@ -91,9 +87,7 @@ const makeJournalService = (
 
     entries: (since?: string) =>
       Effect.gen(function* () {
-        const events = yield* projection.query(since).pipe(
-          Effect.catch(() => Effect.succeed([] as readonly JournalEntry[])),
-        );
+        const events = yield* projection.query(since).pipe(Effect.orDie);
 
         // No in-memory filter needed — scope is per-participant, so all
         // events returned belong to this participant. Just sort by timestamp.

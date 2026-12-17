@@ -2,6 +2,8 @@
 // LinkedIn plugin state — the mutable accumulator that events fold into.
 // All views are derived from this state via pure materialization functions.
 
+import type { CanonicalId, ParticipantId, ThreadId } from "@bernays/server/core";
+import type { LinkedInAnchor } from "./schemas.ts";
 import type { GraphState } from "@bernays/server/views";
 import { emptyGraphState } from "@bernays/server/views";
 import type {
@@ -38,34 +40,28 @@ export interface BrowserStatusState {
  * Per-contact tracking entry.
  */
 export interface ContactState {
-  publicIdentifier?: string;
-  memberId?: string;
-  firstName?: string;
-  lastName?: string;
-  headline?: string;
-  occupation?: string;
-  company?: { name: string; logoUrl?: string };
-  profilePictureUrl?: string;
-  profileUrl?: string;
-  isOpenProfile?: boolean;
-  isPremium?: boolean;
-  isJobSeeker?: boolean;
   connectionDegree?: "self" | "1st" | "2nd" | "3rd" | "out";
   sharedGroups?: string[];
   sharedEvents?: string[];
   lastInteraction?: string;
-  hasReplied?: boolean;
-  lastReplyAt?: string;
 }
 
-/**
- * The full plugin-wide state. Opaque to the framework — only the behavior
- * knows how to fold events into it and materialize views from it.
- */
-export interface LinkedInPluginState {
-  /** Thread graph — shared infra, handles anchor/reply/mutation */
-  graph: GraphState;
+export interface Conversation {
+  anchor: LinkedInAnchor;
+  membershipObservedAt?: string;
+  // Different sync windows can start at different messages in the same conversation.
+  roots: Set<CanonicalId>;
+  lastReplyAt: Map<ParticipantId, string>;
+}
 
+export interface LinkedInPluginState {
+  readonly graph: GraphState;
+  readonly conversations: Map<ThreadId, Conversation>;
+  readonly contacts: Map<ParticipantId<"linkedin">, { profileUrl: string }>;
+  readonly accounts: Map<ParticipantId<"linkedin">, LinkedInAccountState>;
+}
+
+export interface LinkedInAccountState {
   /** Connection tracking: targetId → invitation state */
   pendingInvitations: Map<string, InvitationState>;
 
@@ -76,10 +72,7 @@ export interface LinkedInPluginState {
   browserStatus: Map<string, BrowserStatusState>;
 
   /** Contact directory — built from observations */
-  contacts: Map<string, ContactState>;
-
-  /** Conversation ID → graph ThreadId mapping (for lookups by LinkedIn conversation ID) */
-  conversationThreadMap: Map<string, string>;
+  contacts: Map<ParticipantId<"linkedin">, ContactState>;
 
   /** Last successful sync timestamp */
   lastSyncedAt?: string;
@@ -91,9 +84,14 @@ export interface LinkedInPluginState {
 
 export const emptyLinkedInState = (): LinkedInPluginState => ({
   graph: emptyGraphState(),
+  conversations: new Map(),
+  contacts: new Map(),
+  accounts: new Map(),
+});
+
+export const emptyAccountState = (): LinkedInAccountState => ({
   pendingInvitations: new Map(),
   weeklyInviteTimestamps: [],
   browserStatus: new Map(),
   contacts: new Map(),
-  conversationThreadMap: new Map(),
 });

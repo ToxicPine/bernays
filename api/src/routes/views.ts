@@ -218,6 +218,20 @@ export const viewsRoutes = (ctx: ServerContext) => {
     return { def, projection, accountStore };
   };
 
+  const loadView = async (platform: string, id: string) => {
+    const resolved = resolvePlatform(platform);
+    if (!resolved?.projection || !resolved.accountStore) return;
+    const account = await Effect.runPromise(
+      resolved.accountStore.get(makeParticipantId(resolved.def.identity, id)),
+    );
+    if (Option.isNone(account)) return;
+    const { behavior } = resolved.def;
+    const state = behavior.emptyState();
+    const events = await Effect.runPromise(resolved.projection.query());
+    for (const event of events) behavior.applyEvent(state, event);
+    return { behavior, state, account: account.value };
+  };
+
   // GET /:platform/accounts
   app.openapi(listAccountsRoute, async (c) => {
     const { platform } = c.req.valid("param");
@@ -256,16 +270,10 @@ export const viewsRoutes = (ctx: ServerContext) => {
   app.openapi(getInboxRoute, async (c) => {
     const { platform, id } = c.req.valid("param");
     const { since } = c.req.valid("query");
-    const resolved = resolvePlatform(platform);
-    if (!resolved?.projection) {
-      return c.json({ error: "Unknown Platform Or No Projection" }, 404);
-    }
-    const participantId = makeParticipantId(platform, id);
-    const events = await Effect.runPromise(resolved.projection.query(since));
-    const { behavior } = resolved.def;
-    const state = behavior.emptyState();
-    for (const event of events) behavior.applyEvent(state, event);
-    const inbox = behavior.materializeInbox(state, participantId);
+    const view = await loadView(platform, id);
+    if (!view) return c.json({ error: "Account Not Found" }, 404);
+    const { behavior, state, account } = view;
+    const inbox = behavior.materializeInbox(state, account.id, since);
     return c.json(
       InboxResponseSchema.parse({ inbox }),
       200,
@@ -274,18 +282,12 @@ export const viewsRoutes = (ctx: ServerContext) => {
 
   // GET /:platform/accounts/:id/threads/:threadId
   app.openapi(getThreadRoute, async (c) => {
-    const { platform, threadId: rawThreadId } = c.req.valid("param");
+    const { platform, id, threadId: rawThreadId } = c.req.valid("param");
     const { since } = c.req.valid("query");
-    const resolved = resolvePlatform(platform);
-    if (!resolved?.projection) {
-      return c.json({ error: "Unknown Platform Or No Projection" }, 404);
-    }
-    const threadId = ThreadId(rawThreadId);
-    const events = await Effect.runPromise(resolved.projection.query(since));
-    const { behavior } = resolved.def;
-    const state = behavior.emptyState();
-    for (const event of events) behavior.applyEvent(state, event);
-    const thread = behavior.materializeThread(state, threadId);
+    const view = await loadView(platform, id);
+    if (!view) return c.json({ error: "Account Not Found" }, 404);
+    const { behavior, state, account } = view;
+    const thread = behavior.materializeThread(state, account.id, ThreadId(rawThreadId), since);
     if (!thread) {
       return c.json({ error: "Thread Not Found" }, 404);
     }
@@ -298,22 +300,9 @@ export const viewsRoutes = (ctx: ServerContext) => {
   // GET /:platform/accounts/:id/browsers
   app.openapi(getBrowsersRoute, async (c) => {
     const { platform, id } = c.req.valid("param");
-    const resolved = resolvePlatform(platform);
-    if (!resolved?.projection || !resolved.accountStore) {
-      return c.json({ error: "Unknown Platform Or Missing Stores" }, 404);
-    }
-    const participantId = makeParticipantId(platform, id);
-    const accountOpt = await Effect.runPromise(
-      resolved.accountStore.get(participantId),
-    );
-    if (Option.isNone(accountOpt)) {
-      return c.json({ error: "Account Not Found" }, 404);
-    }
-    const account = accountOpt.value;
-    const events = await Effect.runPromise(resolved.projection.query());
-    const { behavior } = resolved.def;
-    const state = behavior.emptyState();
-    for (const event of events) behavior.applyEvent(state, event);
+    const view = await loadView(platform, id);
+    if (!view) return c.json({ error: "Account Not Found" }, 404);
+    const { behavior, state, account } = view;
     // TODO: wire in BrowserPool for live running status
     const runningConfigIds = new Set<ReturnType<typeof BrowserConfigId>>();
     const browsers = behavior.materializeBrowsers(
@@ -329,12 +318,10 @@ export const viewsRoutes = (ctx: ServerContext) => {
 
   // GET /:platform/accounts/:id/contacts/:participantId
   app.openapi(getContactRoute, async (c) => {
-    const { platform, participantId: rawParticipantId } = c.req.valid("param");
-    const resolved = resolvePlatform(platform);
-    if (!resolved?.projection) {
-      return c.json({ error: "Unknown Platform Or No Projection" }, 404);
-    }
-    const { behavior } = resolved.def;
+    const { platform, id, participantId: rawParticipantId } = c.req.valid("param");
+    const view = await loadView(platform, id);
+    if (!view) return c.json({ error: "Account Not Found" }, 404);
+    const { behavior, state, account } = view;
     if (!behavior.materializeContact) {
       return c.json(
         { error: "Platform Does Not Support Contact Derivation" },
@@ -342,10 +329,7 @@ export const viewsRoutes = (ctx: ServerContext) => {
       );
     }
     const contactId = makeParticipantId(platform, rawParticipantId);
-    const events = await Effect.runPromise(resolved.projection.query());
-    const state = behavior.emptyState();
-    for (const event of events) behavior.applyEvent(state, event);
-    const contact = behavior.materializeContact(state, contactId);
+    const contact = behavior.materializeContact(state, account.id, contactId);
     if (!contact) {
       return c.json({ error: "Contact Not Found" }, 404);
     }
