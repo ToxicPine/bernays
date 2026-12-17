@@ -61,7 +61,7 @@ export function makePlatformLayer<
   TContact extends BaseContact<TIdentity>,
   TActions extends ActionsRecord,
   TPluginState,
-  TTag extends Context.Tag<
+  TTag extends Context.Service<
     any,
     PlatformService<
       TScope,
@@ -76,8 +76,8 @@ export function makePlatformLayer<
   RExtra = never,
 >(
   tag: TTag,
-  injectionTag: Context.Tag<any, Injector<TEvent>>,
-  projectionTag: Context.Tag<any, Projection<TEvent>>,
+  injectionTag: Context.Service<any, Injector<TEvent>>,
+  projectionTag: Context.Service<any, Projection<TEvent>>,
   config: {
     readonly platform: PlatformDefinition<
       TScope,
@@ -135,7 +135,7 @@ export function makePlatformLayer<
   // Use provideMerge to both satisfy internal dependencies AND export the
   // injection/projection tags. This allows action effects (which require
   // the injector) to run in the same context where the platform is provided.
-  return Layer.scoped(tag, serviceEffect).pipe(
+  return Layer.effect(tag, serviceEffect).pipe(
     Layer.provideMerge(injectionLayer),
     Layer.provideMerge(projectionLayer),
   );

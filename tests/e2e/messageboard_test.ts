@@ -35,6 +35,7 @@ import {
   makeMessageBoardActions,
   makeMessageBoardPlatformLayer,
   MESSAGEBOARD_SCOPE,
+  MessageBoardEventSchema,
   MessageBoardPlatform,
 } from "../plugins/messageboard/mod.ts";
 import type { MessageBoardAccount } from "../plugins/messageboard/mod.ts";
@@ -73,6 +74,32 @@ const baseLayers = BrowserPoolLive(stubPool).pipe(
 // =============================================================================
 // Test
 // =============================================================================
+
+test("messageboard: subscription is ready when the platform layer opens", async () => {
+  const layer = makeMessageBoardPlatformLayer(BOT_ACCOUNT, {
+    readMessages: () => () => Effect.void,
+    postMessage: () => () => Effect.die("unexpected post"),
+  }).pipe(Layer.provideMerge(baseLayers));
+
+  await Effect.runPromise(Effect.gen(function* () {
+    const platform = yield* MessageBoardPlatform;
+    const store = yield* EventStoreTag;
+    yield* store.append([MessageBoardEventSchema.parse({
+      kind: "anchor",
+      scope: MESSAGEBOARD_SCOPE,
+      type: "AnchorMessageObserved",
+      eventId: crypto.randomUUID(),
+      correlationId: crypto.randomUUID(),
+      timestamp: new Date().toISOString(),
+      canonicalId: "first",
+      senderId: "messageboard:alice",
+      content: "Hello",
+      anchor: { boardMessageId: "first" },
+    })]);
+    yield* Effect.yieldNow;
+    assert.deepEqual(Object.keys((yield* platform.inbox).byThreadId), ["first"]);
+  }).pipe(Effect.provide(layer)));
+});
 
 test(
   "messageboard: e2e sockpuppet with reactive state",

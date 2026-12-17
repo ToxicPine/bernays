@@ -8,8 +8,6 @@ import { initializeStores } from "./stores.ts";
 import { createBrowserLayer, runWithSockpuppet } from "./runtime.ts";
 import { Journal } from "@bernays/server/runtime";
 import { LinkedInPlatform } from "@bernays/plugins/linkedin";
-import { sleep } from "effect/Clock";
-import { seconds } from "effect/Duration";
 
 export const sockpuppet = Effect.gen(function* () {
   const platform = yield* LinkedInPlatform;
@@ -20,7 +18,7 @@ export const sockpuppet = Effect.gen(function* () {
 
   yield* Effect.log(`Found ${threads.length} Threads`);
 
-  yield* sleep(seconds(1));
+  yield* Effect.sleep("1 second");
 
   yield* journal.record({
     kind: "checked_inbox",

@@ -137,10 +137,10 @@ export interface LinkedInInfraService {
 // Infra Context Tag
 // =============================================================================
 
-export class LinkedInInfra extends Context.Tag("linkedin/Infra")<
+export class LinkedInInfra extends Context.Service<
   LinkedInInfra,
   LinkedInInfraService
->() {}
+>()("linkedin/Infra") {}
 
 // =============================================================================
 // Empty Public State

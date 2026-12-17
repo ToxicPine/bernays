@@ -38,10 +38,10 @@ export interface LinkedInAccountStoreService {
   ) => Effect.Effect<boolean>;
 }
 
-export class LinkedInAccountStore extends Context.Tag("LinkedInAccountStore")<
+export class LinkedInAccountStore extends Context.Service<
   LinkedInAccountStore,
   LinkedInAccountStoreService
->() {}
+>()("LinkedInAccountStore") {}
 
 // =============================================================================
 // In-Memory Implementation
@@ -55,7 +55,7 @@ export const createInMemoryLinkedInAccountStore = (
   );
 
   return {
-    get: (id) => Effect.sync(() => Option.fromNullable(items.get(id))),
+    get: (id) => Effect.sync(() => Option.fromNullishOr(items.get(id))),
     list: () => Effect.sync(() => [...items.values()]),
     upsert: (account) =>
       Effect.sync(() => {

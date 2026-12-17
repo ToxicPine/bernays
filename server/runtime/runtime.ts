@@ -58,10 +58,10 @@ export interface RuntimeService {
 }
 
 /** Tag for the Runtime service */
-export class Runtime extends Context.Tag("automation/Runtime")<
+export class Runtime extends Context.Service<
   Runtime,
   RuntimeService
->() {}
+>()("automation/Runtime") {}
 
 // =============================================================================
 // Runtime Implementation

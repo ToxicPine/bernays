@@ -2,7 +2,7 @@
 // Event routes — submit events and read the event log
 
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { Effect, Either } from "effect";
+import { Cause, Effect, Result } from "effect";
 import { Scope as makeScope } from "@bernays/server/core";
 import type { ServerContext } from "../context.ts";
 import { submitEvent } from "../bus.ts";
@@ -114,9 +114,9 @@ export const eventsRoutes = (ctx: ServerContext) => {
     const result = await Effect.runPromiseExit(submitEvent(ctx, body));
 
     if (result._tag === "Failure") {
-      const cause = result.cause;
-      if (cause._tag === "Fail") {
-        const err = cause.error;
+      const failure = Cause.findError(result.cause);
+      if (Result.isSuccess(failure)) {
+        const err = failure.success;
         if (err.code === "UnknownScope") {
           return c.json({ error: err.message, code: err.code }, 404);
         }
@@ -141,9 +141,9 @@ export const eventsRoutes = (ctx: ServerContext) => {
     for (const payload of payloads) {
       const result = await Effect.runPromiseExit(submitEvent(ctx, payload));
       if (result._tag === "Failure") {
-        const cause = result.cause;
-        const message = cause._tag === "Fail"
-          ? cause.error.message
+        const failure = Cause.findError(result.cause);
+        const message = Result.isSuccess(failure)
+          ? failure.success.message
           : "Internal Error";
         results.push({ ok: false, error: message });
       } else {
@@ -193,10 +193,10 @@ export const eventsRoutes = (ctx: ServerContext) => {
     }
 
     const fetchResult = await Effect.runPromise(
-      Effect.either(ctx.eventStore.fetch(query)),
+      Effect.result(ctx.eventStore.fetch(query)),
     );
 
-    if (Either.isLeft(fetchResult)) {
+    if (Result.isFailure(fetchResult)) {
       return c.json(
         EventsListResponseSchema.parse({
           events: [],
@@ -206,8 +206,8 @@ export const eventsRoutes = (ctx: ServerContext) => {
       );
     }
 
-    const total = fetchResult.right.length;
-    const page = fetchResult.right.slice(offset, offset + limit);
+    const total = fetchResult.success.length;
+    const page = fetchResult.success.slice(offset, offset + limit);
 
     return c.json(
       EventsListResponseSchema.parse({

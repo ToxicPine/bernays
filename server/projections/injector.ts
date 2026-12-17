@@ -60,7 +60,7 @@ export interface Injector<TEvent extends StorableEvent> {
  * ```
  */
 export const makeInjectorTag = <TEvent extends StorableEvent>(name: string) =>
-  Context.GenericTag<Injector<TEvent>>(name);
+  Context.Service<Injector<TEvent>>(name);
 
 // =============================================================================
 // Layer Factory
@@ -81,10 +81,10 @@ export const makeInjectorTag = <TEvent extends StorableEvent>(name: string) =>
  * ```
  */
 export const makeInjectionLayer = <TEvent extends StorableEvent>(
-  tag: Context.Tag<any, Injector<TEvent>>,
+  tag: Context.Service<any, Injector<TEvent>>,
   scope: Scope,
   schema: z.ZodType<TEvent>,
-): Layer.Layer<Context.Tag.Identifier<typeof tag>, never, EventStoreTag> =>
+): Layer.Layer<Context.Service.Identifier<typeof tag>, never, EventStoreTag> =>
   Layer.effect(
     tag,
     Effect.gen(function* () {

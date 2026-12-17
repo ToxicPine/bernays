@@ -87,7 +87,7 @@ const validateChunk = <TEvent extends StorableEvent>(
  */
 export const makeProjectionTag = <TEvent extends StorableEvent>(
   name: string,
-) => Context.GenericTag<Projection<TEvent>>(name);
+) => Context.Service<Projection<TEvent>>(name);
 
 // =============================================================================
 // Layer Factory
@@ -108,10 +108,10 @@ export const makeProjectionTag = <TEvent extends StorableEvent>(
  * ```
  */
 export const makeProjectionLayer = <TEvent extends StorableEvent>(
-  tag: Context.Tag<any, Projection<TEvent>>,
+  tag: Context.Service<any, Projection<TEvent>>,
   scope: Scope,
   schema: z.ZodType<TEvent>,
-): Layer.Layer<Context.Tag.Identifier<typeof tag>, never, EventStoreTag> =>
+): Layer.Layer<Context.Service.Identifier<typeof tag>, never, EventStoreTag> =>
   Layer.effect(
     tag,
     Effect.gen(function* () {

@@ -237,9 +237,7 @@ export const makeMessageBoardActions = (
 // Platform tag & layer
 // =============================================================================
 
-export class MessageBoardPlatform extends Context.Tag(
-  "messageboard/Platform",
-)<
+export class MessageBoardPlatform extends Context.Service<
   MessageBoardPlatform,
   PlatformService<
     MessageBoardScope,
@@ -250,7 +248,7 @@ export class MessageBoardPlatform extends Context.Tag(
     BaseBoundBrowser,
     never
   >
->() {}
+>()("messageboard/Platform") {}
 
 /**
  * Create a MessageBoard platform layer. Injection/projection layers are

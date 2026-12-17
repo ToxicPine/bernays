@@ -211,7 +211,7 @@ test(
       const configId = BrowserConfigId(TEST_BROWSER_ID);
       await Effect.runPromise(
         ctx!.browserPool.stop(configId).pipe(
-          Effect.catchAll(() => Effect.void),
+          Effect.catch(() => Effect.void),
         ),
       );
     });

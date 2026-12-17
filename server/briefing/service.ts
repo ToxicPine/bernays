@@ -101,10 +101,10 @@ export interface BriefingService {
 }
 
 /** Tag for the BriefingService — sockpuppets yield* this. */
-export class Briefing extends Context.Tag("sockpuppet/Briefing")<
+export class Briefing extends Context.Service<
   Briefing,
   BriefingService
->() {}
+>()("sockpuppet/Briefing") {}
 
 // =============================================================================
 // Scoped Tags for Briefing's Injection/Projection
@@ -140,7 +140,7 @@ const makeBriefingServiceImpl = (
     event: BriefingEvent,
   ): Effect.Effect<void, BriefingError> =>
     injector.append(event).pipe(
-      Effect.catchAll((err) =>
+      Effect.catch((err) =>
         Effect.fail(
           briefingError(
             "InjectionFailed",
@@ -153,7 +153,7 @@ const makeBriefingServiceImpl = (
 
   const allEvents = (): Effect.Effect<readonly BriefingEvent[]> =>
     projection.query().pipe(
-      Effect.catchAll(() => Effect.succeed([] as readonly BriefingEvent[])),
+      Effect.catch(() => Effect.succeed([] as readonly BriefingEvent[])),
     );
 
   const allViews = (): Effect.Effect<ReadonlyMap<string, BriefingView>> =>

@@ -319,7 +319,7 @@ const observeAuth = async (
         status: "challenged",
         challengeType,
       })).pipe(
-        Effect.catchAll(() => Effect.void),
+        Effect.catch(() => Effect.void),
       ),
     );
 
@@ -340,7 +340,7 @@ const observeAuth = async (
       participantId: account.id,
       status,
     })).pipe(
-      Effect.catchAll(() => Effect.void),
+      Effect.catch(() => Effect.void),
     ),
   );
 
@@ -468,7 +468,7 @@ const observeInbox = async (
               participants: participants.map(String),
             },
           })).pipe(
-            Effect.catchAll(() => Effect.void),
+            Effect.catch(() => Effect.void),
           ),
         );
       } else {
@@ -485,7 +485,7 @@ const observeInbox = async (
             threadId: conversationId,
             predecessorId,
           })).pipe(
-            Effect.catchAll(() => Effect.void),
+            Effect.catch(() => Effect.void),
           ),
         );
       }
@@ -518,7 +518,7 @@ const observeInbox = async (
       threadCount,
       syncedAt,
     })).pipe(
-      Effect.catchAll(() => Effect.void),
+      Effect.catch(() => Effect.void),
     ),
   );
 
@@ -568,7 +568,7 @@ export const makeLinkedInSync = (
 
         // Acquire CDP session
         const session = yield* pool.getSession(configId).pipe(
-          Effect.catchAll((err) => {
+          Effect.catch((err) => {
             return Effect.fail(`Browser Session Error: ${err.message}`);
           }),
         );
@@ -588,7 +588,7 @@ export const makeLinkedInSync = (
             participantId: account.id,
             status: "expired",
           })).pipe(
-            Effect.catchAll(() => Effect.void),
+            Effect.catch(() => Effect.void),
           );
           return;
         }
@@ -623,7 +623,7 @@ export const makeLinkedInSync = (
                 status: "authenticated",
                 profileViewingMode,
               })).pipe(
-                Effect.catchAll(() => Effect.void),
+                Effect.catch(() => Effect.void),
               );
             }
 
@@ -643,7 +643,7 @@ export const makeLinkedInSync = (
           Effect.promise(() => ctx.browser.close().catch(() => {})),
         );
       }).pipe(
-        Effect.catchAll((err) =>
+        Effect.catch((err) =>
           Effect.logWarning(`LinkedIn Sync Error: ${err}`)
         ),
       ),

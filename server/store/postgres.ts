@@ -116,10 +116,10 @@ const payloadsFromRows = (rows: unknown): StorableEvent[] => {
 export const EventStorePostgres = (
   options: PostgresEventStoreOptions & {
     /** Poll interval for subscribe. Default: 1 second. */
-    readonly pollInterval?: Duration.DurationInput;
+    readonly pollInterval?: Duration.Input;
   },
 ): Layer.Layer<EventStoreTag> =>
-  Layer.scoped(
+  Layer.effect(
     EventStoreTag,
     Effect.gen(function* () {
       const {
@@ -264,7 +264,7 @@ export const EventStorePostgres = (
           yield* PubSub.publish(pubsub, newEvents);
         }
       }).pipe(
-        Effect.catchAll((err) =>
+        Effect.catch((err) =>
           Effect.logWarning("EventStore poll failed", { error: err })
         ),
         Effect.repeat(Schedule.spaced(interval)),
@@ -288,20 +288,15 @@ export const EventStorePostgres = (
           }),
 
         subscribe: (scope: Scope, since?: string) =>
-          Stream.unwrapScoped(
-            Effect.gen(function* () {
-              const queue = yield* PubSub.subscribe(pubsub);
-              return Stream.fromQueue(queue).pipe(
-                Stream.map((chunk) =>
-                  chunk.filter((e) => {
-                    if (e.scope !== scope) return false;
-                    if (since && e.timestamp <= since) return false;
-                    return true;
-                  })
-                ),
-                Stream.filter((chunk) => chunk.length > 0),
-              );
-            }),
+          Stream.fromPubSub(pubsub).pipe(
+            Stream.map((chunk) =>
+              chunk.filter((e) => {
+                if (e.scope !== scope) return false;
+                if (since && e.timestamp <= since) return false;
+                return true;
+              })
+            ),
+            Stream.filter((chunk) => chunk.length > 0),
           ),
       };
 

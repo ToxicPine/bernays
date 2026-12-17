@@ -18,7 +18,7 @@ import { createEventIndex, indexEvent } from "./utils.ts";
  * Scoped — the PubSub is created when the layer is built and shut down
  * when the scope closes.
  */
-export const EventStoreInMemory: Layer.Layer<EventStoreTag> = Layer.scoped(
+export const EventStoreInMemory: Layer.Layer<EventStoreTag> = Layer.effect(
   EventStoreTag,
   Effect.gen(function* () {
     const events: StorableEvent[] = [];
@@ -67,20 +67,15 @@ export const EventStoreInMemory: Layer.Layer<EventStoreTag> = Layer.scoped(
         }),
 
       subscribe: (scope: Scope, since?: string) =>
-        Stream.unwrapScoped(
-          Effect.gen(function* () {
-            const queue = yield* PubSub.subscribe(pubsub);
-            return Stream.fromQueue(queue).pipe(
-              Stream.map((chunk) =>
-                chunk.filter((e) => {
-                  if (e.scope !== scope) return false;
-                  if (since && e.timestamp <= since) return false;
-                  return true;
-                })
-              ),
-              Stream.filter((chunk) => chunk.length > 0),
-            );
-          }),
+        Stream.fromPubSub(pubsub).pipe(
+          Stream.map((chunk) =>
+            chunk.filter((e) => {
+              if (e.scope !== scope) return false;
+              if (since && e.timestamp <= since) return false;
+              return true;
+            })
+          ),
+          Stream.filter((chunk) => chunk.length > 0),
         ),
     };
 
