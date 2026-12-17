@@ -58,7 +58,6 @@ export interface Conversation {
 export interface LinkedInPluginState {
   readonly graph: GraphState;
   readonly conversations: Map<ThreadId, Conversation>;
-  readonly threadIds: Map<string, ThreadId>;
   readonly contacts: Map<ParticipantId<"linkedin">, { profileUrl: string }>;
   readonly accounts: Map<ParticipantId<"linkedin">, LinkedInAccountState>;
 }
@@ -87,7 +86,6 @@ export interface LinkedInAccountState {
 export const emptyLinkedInState = (): LinkedInPluginState => ({
   graph: emptyGraphState(),
   conversations: new Map(),
-  threadIds: new Map(),
   contacts: new Map(),
   accounts: new Map(),
 });
