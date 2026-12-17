@@ -270,11 +270,10 @@ export interface LinkedInActions {
  * Each action gets a CDP session, connects via Playwright, performs the
  * act via Voyager API, emits events through the injector, and cleans up.
  */
-export const makeLinkedInActions = ({
-  pool,
-  account,
-  injector,
-}: PlatformDependencies<LinkedInTypes>): LinkedInActions => {
+export const makeLinkedInActions = (
+  deps: PlatformDependencies<LinkedInTypes>,
+): LinkedInActions => {
+  const { pool, account, injector } = deps;
   const actionError = (cause: ExecuteError | InjectorError): ExecuteError =>
     "_tag" in cause
       ? cause
@@ -285,7 +284,7 @@ export const makeLinkedInActions = ({
       );
 
   const getSession = (
-    preferConfigId?: string,
+    preferConfigId = deps.preferredConfigId,
   ): Effect.Effect<CdpSession, ExecuteError> => {
     const configId = account.browserBindings.find(
       (binding) =>
@@ -310,9 +309,9 @@ export const makeLinkedInActions = ({
 
   /** Get a Playwright page connected to CDP with cookies */
   const withPage = <A>(
-    preferConfigId: string | undefined,
+    preferConfigId: typeof deps.preferredConfigId,
     errorCode: ReturnType<typeof ExecuteErrorCode>,
-    fn: (page: import("playwright").Page, csrfToken: string) => Promise<A>,
+    fn: (page: import("playwright").Page, csrfToken: string, configId: CdpSession["configId"]) => Promise<A>,
   ): Effect.Effect<A, ExecuteError> =>
     Effect.gen(function* () {
       const session = yield* getSession(preferConfigId);
@@ -330,7 +329,7 @@ export const makeLinkedInActions = ({
       }
       return yield* Effect.ensuring(
         Effect.tryPromise({
-          try: () => fn(ctx.page, ctx.csrfToken),
+          try: () => fn(ctx.page, ctx.csrfToken, session.configId),
           catch: (err) => executeError(errorCode, `Action error: ${err}`),
         }),
         Effect.promise(() => ctx.browser.close().catch(() => {})),
@@ -422,7 +421,7 @@ export const makeLinkedInActions = ({
         yield* withPage(
           options?.preferConfigId,
           ConnectionErrorCode,
-          async (page, csrfToken) => {
+          async (page, csrfToken, configId) => {
             const body: Record<string, unknown> = {
               invitee: {
                 inviteeUnion: {
@@ -456,8 +455,6 @@ export const makeLinkedInActions = ({
                 // Emit restriction event
                 const retryAfter = new Date(Date.now() + 60 * 60 * 1000)
                   .toISOString();
-                const configId = options?.preferConfigId ??
-                  account.browserBindings[0]?.configId;
 
                 // We need to emit restriction event here
                 // but we're in async context — use the injector later

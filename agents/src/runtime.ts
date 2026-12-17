@@ -2,10 +2,7 @@
 // Runtime setup and layer composition
 
 import { Effect, Layer } from "effect";
-import {
-  BrowserPool,
-  makeBrowserbaseBackend,
-} from "@bernays/server/browsers";
+import { makeBrowserbaseBackend } from "@bernays/server/browsers";
 import {
   Briefing,
   type Journal,
@@ -22,23 +19,10 @@ import {
 } from "@bernays/plugins/linkedin";
 import type { ConfigStoreService } from "@bernays/server/store";
 import { config } from "./config.ts";
+import { workerBrowserLayer } from "./browser-layer.ts";
 
-/** The worker owns its pool and releases its session when the run ends. */
-export const createBrowserLayer = (
-  configStore: ConfigStoreService,
-  account: LinkedInAccount,
-) =>
-  Layer.effect(BrowserPool, Effect.gen(function* () {
-    const pool = makeBrowserbaseBackend(config.browserbaseApiKey, configStore);
-    const binding = account.browserBindings[0];
-    if (binding) {
-      yield* Effect.acquireRelease(
-        pool.launch(binding.configId),
-        () => pool.stop(binding.configId).pipe(Effect.orDie),
-      );
-    }
-    return pool;
-  }));
+export const createBrowserLayer = (configStore: ConfigStoreService) =>
+  workerBrowserLayer(() => makeBrowserbaseBackend(config.browserbaseApiKey, configStore));
 
 export const runWithSockpuppet = <A, E>(
   sockpuppet: Effect.Effect<A, E, LinkedInPlatform | Journal | Briefing>,

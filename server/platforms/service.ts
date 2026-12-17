@@ -2,7 +2,7 @@ import { Context, Effect, Latch, Layer, type Option, Schedule, Stream } from "ef
 import type { BrowserConfigId, ThreadId } from "$/core/branded.ts";
 import { type AccountInjector, makeInjector, makeProjection } from "$/projections/mod.ts";
 import { EventStoreTag } from "$/store/mod.ts";
-import type { PlatformDefinition, PlatformTypes } from "./mod.ts";
+import type { ExecuteError, PlatformDefinition, PlatformTypes } from "./mod.ts";
 
 export interface PlatformService<P extends PlatformTypes, Actions> {
   readonly scope: P["event"]["scope"];
@@ -10,6 +10,7 @@ export interface PlatformService<P extends PlatformTypes, Actions> {
   readonly participantId: P["account"]["id"];
   readonly inbox: Effect.Effect<P["inbox"]>;
   readonly thread: (id: ThreadId) => Effect.Effect<Option.Option<P["thread"]>>;
+  readonly preferBrowser: (id?: BrowserConfigId) => Effect.Effect<void, ExecuteError>;
   readonly browsers: Effect.Effect<readonly P["browser"][]>;
   readonly contact: (
     id: P["account"]["id"],
