@@ -2,6 +2,7 @@
 // LinkedIn plugin state — the mutable accumulator that events fold into.
 // All views are derived from this state via pure materialization functions.
 
+import type { ParticipantId } from "@bernays/server/core";
 import type { GraphState } from "@bernays/server/views";
 import { emptyGraphState } from "@bernays/server/views";
 import type {
@@ -58,11 +59,11 @@ export interface ContactState {
   lastReplyAt?: string;
 }
 
-/**
- * The full plugin-wide state. Opaque to the framework — only the behavior
- * knows how to fold events into it and materialize views from it.
- */
 export interface LinkedInPluginState {
+  readonly accounts: Map<ParticipantId<"linkedin">, LinkedInAccountState>;
+}
+
+export interface LinkedInAccountState {
   /** Thread graph — shared infra, handles anchor/reply/mutation */
   graph: GraphState;
 
@@ -76,7 +77,7 @@ export interface LinkedInPluginState {
   browserStatus: Map<string, BrowserStatusState>;
 
   /** Contact directory — built from observations */
-  contacts: Map<string, ContactState>;
+  contacts: Map<ParticipantId<"linkedin">, ContactState>;
 
   /** Conversation ID → graph ThreadId mapping (for lookups by LinkedIn conversation ID) */
   conversationThreadMap: Map<string, string>;
@@ -90,6 +91,10 @@ export interface LinkedInPluginState {
 // =============================================================================
 
 export const emptyLinkedInState = (): LinkedInPluginState => ({
+  accounts: new Map(),
+});
+
+export const emptyAccountState = (): LinkedInAccountState => ({
   graph: emptyGraphState(),
   pendingInvitations: new Map(),
   weeklyInviteTimestamps: [],

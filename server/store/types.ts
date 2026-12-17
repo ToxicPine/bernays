@@ -71,15 +71,10 @@ export interface EventStoreService {
     query?: EventStoreQuery,
   ) => Effect.Effect<readonly StorableEvent[], EventStoreError>;
 
-  /**
-   * Scope-filtered stream of new events.
-   * Implementation decides how the stream is produced:
-   * - In-memory: push on append via PubSub (zero latency)
-   * - Postgres: internal poll on a short interval
-   */
+  /** Replay the scope after this event (or from the start), then follow appends. */
   readonly subscribe: (
     scope: Scope,
-    since?: string,
+    after?: EventId,
   ) => Stream.Stream<readonly StorableEvent[], EventStoreError>;
 }
 

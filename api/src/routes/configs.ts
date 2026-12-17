@@ -113,34 +113,20 @@ export const configsRoutes = (ctx: ServerContext) => {
 
   // GET /configs
   app.openapi(listConfigsRoute, async (c) => {
-    const result = await Effect.runPromiseExit(ctx.configStore.list());
-    if (result._tag === "Failure") {
-      return c.json(ConfigListResponseSchema.parse({ configs: [] }), 200);
-    }
-    return c.json(
-      ConfigListResponseSchema.parse({ configs: result.value }),
-      200,
-    );
+    const configs = await Effect.runPromise(ctx.configStore.list());
+    return c.json(ConfigListResponseSchema.parse({ configs }), 200);
   });
 
   // GET /configs/:id
   app.openapi(getConfigRoute, async (c) => {
     const { id } = c.req.valid("param");
     const configId = BrowserConfigId(id);
-    const result = await Effect.runPromiseExit(ctx.configStore.get(configId));
-
-    if (result._tag === "Failure") {
-      return c.json({ error: "Failed To Get Config" }, 404);
-    }
-
-    if (Option.isNone(result.value)) {
+    const config = await Effect.runPromise(ctx.configStore.get(configId));
+    if (Option.isNone(config)) {
       return c.json({ error: "Config Not Found" }, 404);
     }
 
-    return c.json(
-      ConfigResponseSchema.parse({ config: result.value.value }),
-      200,
-    );
+    return c.json(ConfigResponseSchema.parse({ config: config.value }), 200);
   });
 
   // PUT /configs/:id

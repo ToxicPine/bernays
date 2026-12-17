@@ -3,7 +3,7 @@
 
 import { Context, Effect, Layer } from "effect";
 import type { z } from "zod";
-import type { Scope } from "$/core/branded.ts";
+import type { ParticipantId, Scope } from "$/core/branded.ts";
 import { EventStoreTag, type StorableEvent } from "$/store/mod.ts";
 
 // =============================================================================
@@ -84,6 +84,7 @@ export const makeInjectionLayer = <TEvent extends StorableEvent>(
   tag: Context.Service<any, Injector<TEvent>>,
   scope: Scope,
   schema: z.ZodType<TEvent>,
+  accountId?: ParticipantId,
 ): Layer.Layer<Context.Service.Identifier<typeof tag>, never, EventStoreTag> =>
   Layer.effect(
     tag,
@@ -94,7 +95,9 @@ export const makeInjectionLayer = <TEvent extends StorableEvent>(
         scope,
         append: (event) =>
           Effect.gen(function* () {
-            const parseResult = schema.safeParse(event);
+            const parseResult = schema.safeParse(
+              accountId ? { ...event, accountId } : event,
+            );
             if (!parseResult.success) {
               return yield* Effect.fail(
                 createInjectorError(

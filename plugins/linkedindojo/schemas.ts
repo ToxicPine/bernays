@@ -123,6 +123,6 @@ export const LinkedInDojoEventSchema = z.discriminatedUnion("type", [
   LinkedInDojoMessageSentSchema,
   LinkedInDojoRestrictionObservedSchema,
   LinkedInDojoRestrictionClearedSchema,
-]);
+]).and(z.object({ accountId: linkedInParticipantIdSchema.optional() }));
 
 export type LinkedInDojoEvent = z.infer<typeof LinkedInDojoEventSchema>;

@@ -124,7 +124,7 @@ export interface PlatformBehavior<
   // Incremental state management
   // ─────────────────────────────────────────────────────────────────────────
 
-  /** Create an empty plugin-wide state. */
+  /** One accumulator for the platform. Materializers select the viewer's data. */
   readonly emptyState: () => TPluginState;
 
   /** Apply a single event to the plugin state. Mutates in place. */
@@ -149,6 +149,7 @@ export interface PlatformBehavior<
    */
   readonly materializeThread: (
     state: TPluginState,
+    viewerId: ParticipantId<TIdentity>,
     threadId: ThreadId,
   ) => TThread | undefined;
 
@@ -168,6 +169,7 @@ export interface PlatformBehavior<
    */
   readonly materializeContact?: (
     state: TPluginState,
+    viewerId: ParticipantId<TIdentity>,
     participantId: ParticipantId<TIdentity>,
   ) => TContact | undefined;
 }

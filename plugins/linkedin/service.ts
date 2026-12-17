@@ -5,11 +5,7 @@
 // context to emit events. The Injector is provided by makePlatformLayer.
 
 import { Context, Effect } from "effect";
-import {
-  BrowserConfigId,
-  CanonicalId,
-  type ThreadId,
-} from "@bernays/server/core";
+import { CanonicalId, type ThreadId } from "@bernays/server/core";
 import { hash } from "@bernays/server/core";
 import type { BrowserPoolService, CdpSession } from "@bernays/server/browsers";
 import {
@@ -18,7 +14,11 @@ import {
   ExecuteErrorCode,
   type PlatformService,
 } from "@bernays/server/platforms";
-import { type Injector, makeInjectorTag } from "@bernays/server/projections";
+import {
+  type Injector,
+  type InjectorError,
+  makeInjectorTag,
+} from "@bernays/server/projections";
 import { chromium } from "playwright";
 import type { LinkedInAccount } from "./account.ts";
 import type { LinkedInBrowser } from "./browser.ts";
@@ -352,16 +352,29 @@ export const makeLinkedInActions = (
   pool: BrowserPoolService,
   account: LinkedInAccount,
 ): LinkedInActions => {
+  const actionError = (cause: ExecuteError | InjectorError): ExecuteError =>
+    "_tag" in cause
+      ? cause
+      : executeError(
+        ExecuteErrorCode("linkedin:record_action"),
+        "LinkedIn action completed but its event could not be recorded",
+        cause,
+      );
+
   const getSession = (
     preferConfigId?: string,
   ): Effect.Effect<CdpSession, ExecuteError> => {
-    const configId = preferConfigId
-      ? BrowserConfigId(preferConfigId)
-      : account.browserBindings[0]?.configId;
+    const configId = account.browserBindings.find(
+      (binding) =>
+        preferConfigId === undefined || binding.configId === preferConfigId,
+    )?.configId;
 
     if (!configId) {
       return Effect.fail(
-        executeError(SendMessageErrorCode, "No browser bindings available"),
+        executeError(
+          SendMessageErrorCode,
+          "No matching browser binding for this account",
+        ),
       );
     }
 
@@ -445,22 +458,10 @@ export const makeLinkedInActions = (
           threadId,
           canonicalId,
           content,
-        })).pipe(
-          Effect.catch(() => Effect.void),
-        );
+        }));
 
         return { success: true as const };
-      }).pipe(
-        Effect.catch((cause) =>
-          Effect.fail(
-            executeError(
-              SendMessageErrorCode,
-              errorMessage(cause, "Failed to send message"),
-              cause,
-            ),
-          )
-        ),
-      ),
+      }).pipe(Effect.mapError(actionError)),
 
     // ── sendMessageRequest ───────────────────────────────────────
     sendMessageRequest: (options) => (targetId, content, contextUrn) =>
@@ -500,22 +501,10 @@ export const makeLinkedInActions = (
           targetUserId: targetId,
           content,
           contextUrn: contextUrn ?? "",
-        })).pipe(
-          Effect.catch(() => Effect.void),
-        );
+        }));
 
         return { sent: true as const };
-      }).pipe(
-        Effect.catch((cause) =>
-          Effect.fail(
-            executeError(
-              MessageRequestErrorCode,
-              "Failed to send message request",
-              cause,
-            ),
-          )
-        ),
-      ),
+      }).pipe(Effect.mapError(actionError)),
 
     // ── sendConnectionRequest ────────────────────────────────────
     sendConnectionRequest: (options) => (targetId, note) =>
@@ -589,13 +578,12 @@ export const makeLinkedInActions = (
           targetUserId: targetId,
           note,
           invitationId,
-        })).pipe(
-          Effect.catch(() => Effect.void),
-        );
+        }));
 
         return { sent: true as const, invitationId };
       }).pipe(
         Effect.catch((cause) => {
+          if (!("_tag" in cause)) return Effect.fail(actionError(cause));
           const msg = errorMessage(cause, "");
           // Check if this is a restriction error
           if (msg.startsWith("RESTRICTION:")) {
@@ -657,22 +645,10 @@ export const makeLinkedInActions = (
           type: "InvitationWithdrawn",
           invitationId,
           targetUserId,
-        })).pipe(
-          Effect.catch(() => Effect.void),
-        );
+        }));
 
         return { withdrawn: true as const };
-      }).pipe(
-        Effect.catch((cause) =>
-          Effect.fail(
-            executeError(
-              ConnectionErrorCode,
-              "Failed to withdraw invitation",
-              cause,
-            ),
-          )
-        ),
-      ),
+      }).pipe(Effect.mapError(actionError)),
 
     // ── viewProfile ──────────────────────────────────────────────
     viewProfile: (options) => (targetId) =>
@@ -742,18 +718,10 @@ export const makeLinkedInActions = (
           targetUserId: targetId,
           viewedAt,
           viewerPrivacySetting,
-        })).pipe(
-          Effect.catch(() => Effect.void),
-        );
+        }));
 
         return { viewed: true as const, viewerPrivacySetting };
-      }).pipe(
-        Effect.catch((cause) =>
-          Effect.fail(
-            executeError(ProfileErrorCode, "Failed to view profile", cause),
-          )
-        ),
-      ),
+      }).pipe(Effect.mapError(actionError)),
 
     // ── followUser ───────────────────────────────────────────────
     followUser: (options) => (targetId) =>
@@ -789,18 +757,10 @@ export const makeLinkedInActions = (
           scope: "linkedin",
           type: "UserFollowed",
           targetUserId: targetId,
-        })).pipe(
-          Effect.catch(() => Effect.void),
-        );
+        }));
 
         return { followed: true as const };
-      }).pipe(
-        Effect.catch((cause) =>
-          Effect.fail(
-            executeError(FollowErrorCode, "Failed to follow user", cause),
-          )
-        ),
-      ),
+      }).pipe(Effect.mapError(actionError)),
 
     // ── beginSignIn ──────────────────────────────────────────────
     beginSignIn: (options) => (email, password) =>

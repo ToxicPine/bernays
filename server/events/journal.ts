@@ -20,7 +20,7 @@ export const JournalEntrySchema = CorrelationMetadataSchema.extend({
   participantId: z.string().transform(ParticipantIdFromString),
   kind: z.string(), // e.g., "had_thought", "decided_to_check_later", "sent_reply"
   threadId: z.string().transform(ThreadId).optional(),
-});
+}).catchall(z.unknown());
 
 export type JournalEntry = z.infer<typeof JournalEntrySchema>;
 
