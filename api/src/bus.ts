@@ -1,7 +1,7 @@
 // api/src/bus.ts
 // Event bus — validate, enrich, and inject events into the store
 
-import { Effect, Option } from "effect";
+import { Effect } from "effect";
 import { type Scope, Scope as makeScope } from "@bernays/server/core";
 import type { StorableEvent } from "@bernays/server/store";
 import type { ServerContext } from "./context.ts";
@@ -36,7 +36,7 @@ export const busError = (
  *
  * 1. Resolves scope from the payload
  * 2. Validates against the platform's event schema
- * 3. Injects into the event store via the scope's Injector
+ * 3. Checks ownership and appends the validated event
  */
 export const submitEvent = (
   ctx: ServerContext,
@@ -66,19 +66,14 @@ export const submitEvent = (
 
     const scope: Scope = makeScope(rawScope);
 
-    // Look up schema from registry
-    const schema = ctx.registry.getEventSchema(scope);
-    if (!schema) {
+    const platform = ctx.platforms.get(scope);
+    if (!platform) {
       return yield* Effect.fail(
-        busError(
-          "UnknownScope",
-          `No Platform Registered For Scope '${rawScope}'`,
-        ),
+        busError("UnknownScope", `No Platform Registered For Scope '${rawScope}'`),
       );
     }
 
-    // Validate against platform schema
-    const parseResult = schema.safeParse(payload);
+    const parseResult = platform.eventSchema.safeParse(payload);
     if (!parseResult.success) {
       return yield* Effect.fail(
         busError(
@@ -90,32 +85,17 @@ export const submitEvent = (
 
     const event = parseResult.data;
 
-    const accounts = ctx.accountStores.get(scope);
-    if (accounts && "accountId" in event && (
-      typeof event.accountId !== "string" ||
-      Option.isNone(yield* accounts.get(event.accountId))
-    )) {
+    if (
+      !("accountId" in event) || typeof event.accountId !== "string" ||
+      !(yield* platform.hasAccount(event.accountId))
+    ) {
       return yield* Effect.fail(
         busError("ValidationFailed", "A registered accountId is required"),
       );
     }
 
-    // Inject into the event store
-    const injector = ctx.injectors.get(scope);
-    if (!injector) {
-      return yield* Effect.fail(
-        busError(
-          "UnknownScope",
-          `No Injector Registered For Scope '${rawScope}'`,
-        ),
-      );
-    }
-
-    yield* injector.append(event).pipe(
-      Effect.mapError((err) =>
-        busError("InjectionFailed", err.message, err.cause)
-      ),
+    yield* ctx.eventStore.append([event]).pipe(
+      Effect.mapError((err) => busError("InjectionFailed", err.message, err.cause)),
     );
-
     return event;
   });

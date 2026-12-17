@@ -1,152 +1,38 @@
-// src/runtime/sockpuppet/journal-runtime.ts
-// Journal service layer using Effect.ts
-// Writes through Injector, reads through Projection. Never sees raw EventStore.
-
 import { Effect, Layer } from "effect";
-import {
-  Journal,
-  type JournalEntryInput,
-  type JournalService,
-} from "./services.ts";
-import {
-  CorrelationId,
-  EventId,
-  type ParticipantId,
-  type Scope,
-  ThreadId,
-} from "$/core/branded.ts";
+import { CorrelationId, EventId, type ParticipantId, ThreadId } from "$/core/branded.ts";
 import { makeJournalScope } from "$/core/scope.ts";
-import { type JournalEntry, JournalEntrySchema } from "$/events/journal.ts";
-import {
-  type Injector,
-  makeInjectionLayer,
-  makeInjectorTag,
-} from "$/projections/injector.ts";
-import {
-  makeProjectionLayer,
-  makeProjectionTag,
-  type Projection,
-} from "$/projections/projection.ts";
-import { EventStoreTag } from "$/store/types.ts";
+import { JournalEntrySchema } from "$/events/journal.ts";
+import { makeInjector, makeProjection } from "$/projections/mod.ts";
+import { EventStoreTag } from "$/store/mod.ts";
+import { Journal, type JournalService } from "./services.ts";
 
-// =============================================================================
-// Scoped Tags for Journal's Injection/Projection
-// =============================================================================
-
-/** Injector tag for journal events. */
-export const JournalInjection = makeInjectorTag<JournalEntry>(
-  "journal/Injection",
-);
-
-/** Projection tag for journal events. */
-export const JournalProjection = makeProjectionTag<JournalEntry>(
-  "journal/Projection",
-);
-
-// =============================================================================
-// Journal Service Factory
-// =============================================================================
-
-/**
- * Create a Journal service that writes through Injector and reads through
- * Projection. Never sees the raw EventStore.
- */
-const makeJournalService = (
+export const makeJournalLayer = (
   participantId: ParticipantId,
-  scope: Scope,
-  injector: Injector<JournalEntry>,
-  projection: Projection<JournalEntry>,
-  generateCorrelationId?: () => CorrelationId,
-): JournalService => {
-  const genCorrelationId = generateCorrelationId ??
-    (() => CorrelationId(crypto.randomUUID()));
+  generateCorrelationId = () => CorrelationId(crypto.randomUUID()),
+) =>
+  Layer.effect(Journal, Effect.gen(function* () {
+    const store = yield* EventStoreTag;
+    const scope = makeJournalScope(participantId);
+    const injector = makeInjector(store, scope, JournalEntrySchema);
+    const projection = makeProjection(store, scope, JournalEntrySchema);
 
-  return {
-    record: (input: JournalEntryInput) =>
-      Effect.gen(function* () {
-        const { threadId, ...fields } = input;
-        const entry: JournalEntry = {
+    return {
+      record: ({ threadId, ...fields }) =>
+        Effect.suspend(() => injector.append({
           ...fields,
           scope,
           type: "Entry",
           eventId: EventId(crypto.randomUUID()),
-          correlationId: genCorrelationId(),
+          correlationId: generateCorrelationId(),
           timestamp: new Date().toISOString(),
           participantId,
           ...(threadId ? { threadId: ThreadId(threadId) } : {}),
-        };
-
-        yield* injector.append(entry).pipe(
-          Effect.catch((err) =>
-            Effect.die(
-              new Error(`Failed to record journal entry: ${err.message}`),
-            )
+        })),
+      entries: (since) =>
+        projection.query(since).pipe(
+          Effect.map((events) =>
+            [...events].sort((a, b) => a.timestamp.localeCompare(b.timestamp))
           ),
-        );
-      }),
-
-    entries: (since?: string) =>
-      Effect.gen(function* () {
-        const events = yield* projection.query(since).pipe(Effect.orDie);
-
-        // No in-memory filter needed — scope is per-participant, so all
-        // events returned belong to this participant. Just sort by timestamp.
-        const sorted = [...events].sort((a, b) =>
-          a.timestamp.localeCompare(b.timestamp)
-        );
-
-        return sorted;
-      }),
-  };
-};
-
-// =============================================================================
-// Journal Layer
-// =============================================================================
-
-/**
- * Create a Layer that provides the Journal service for a specific participant.
- *
- * Uses a per-participant scope (e.g., "journal:messageboard:bot") so that
- * queries are efficient at the EventStore level — no in-memory filtering
- * required.
- *
- * Depends on EventStoreTag. Creates and provides its own JournalInjection
- * and JournalProjection layers internally.
- */
-export const makeJournalLayer = (
-  participantId: ParticipantId,
-  generateCorrelationId?: () => CorrelationId,
-): Layer.Layer<Journal, never, EventStoreTag> => {
-  const scope = makeJournalScope(participantId);
-
-  // Create injection/projection layers with participant-specific scope
-  const injectionLayer = makeInjectionLayer(
-    JournalInjection,
-    scope,
-    JournalEntrySchema,
-  );
-  const projectionLayer = makeProjectionLayer(
-    JournalProjection,
-    scope,
-    JournalEntrySchema,
-  );
-
-  return Layer.effect(
-    Journal,
-    Effect.gen(function* () {
-      const injector = yield* JournalInjection;
-      const projection = yield* JournalProjection;
-      return makeJournalService(
-        participantId,
-        scope,
-        injector,
-        projection,
-        generateCorrelationId,
-      );
-    }),
-  ).pipe(
-    Layer.provide(injectionLayer),
-    Layer.provide(projectionLayer),
-  );
-};
+        ),
+    } satisfies JournalService;
+  }));

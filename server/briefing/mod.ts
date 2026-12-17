@@ -15,8 +15,6 @@ export {
   type BriefingError,
   briefingError,
   type BriefingErrorCode,
-  BriefingInjection,
-  BriefingProjection,
   type BriefingService,
   makeBriefingLayer,
 } from "./service.ts";

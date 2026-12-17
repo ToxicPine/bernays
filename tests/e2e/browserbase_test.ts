@@ -36,10 +36,8 @@ import {
   createPostgresLinkedInAccountStore,
   type LinkedInAccount,
   type LinkedInAccountStoreService,
-  LinkedInInjection,
   LinkedInPlatform,
   linkedInPlatform,
-  LinkedInProjection,
   makeLinkedInActions,
 } from "@bernays/plugins/linkedin";
 import { BrowserConfigId, ParticipantId } from "@bernays/server/core";
@@ -169,21 +167,15 @@ test(
     });
 
     await step("run sockpuppet", async () => {
-      const actions = makeLinkedInActions(ctx!.browserPool, ctx!.account);
-      const platformLayer = makePlatformLayer(
-        LinkedInPlatform,
-        LinkedInInjection,
-        LinkedInProjection,
-        {
-          platform: linkedInPlatform,
-          account: ctx!.account,
-          actions,
-        },
-      );
+      const platformLayer = makePlatformLayer(LinkedInPlatform, {
+        platform: linkedInPlatform,
+        account: ctx!.account,
+        actions: makeLinkedInActions,
+      });
       const journalLayer = makeJournalLayer(ctx!.account.id);
 
-      // Both platformLayer and journalLayer create their injection/projection layers internally
       const sockpuppetLayer = Layer.merge(platformLayer, journalLayer).pipe(
+        Layer.provide(linkedInPlatform.stateLayer),
         Layer.provide(Layer.succeed(EventStoreTag, ctx!.eventStore)),
         Layer.provide(Layer.succeed(BrowserPool, ctx!.browserPool)),
       );

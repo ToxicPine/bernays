@@ -54,21 +54,17 @@ export interface MessageBoardPluginState {
 // Behavior
 // =============================================================================
 
-export const messageBoardBehavior: PlatformBehavior<
-  typeof MESSAGEBOARD_SCOPE,
-  "messageboard",
-  MessageBoardEvent,
-  MessageBoardAnchor,
-  MessageBoardThread,
-  MessageBoardInbox,
-  MessageBoardAccount,
-  BaseBoundBrowser,
-  never,
-  MessageBoardPluginState
-> = {
-  scope: MESSAGEBOARD_SCOPE,
-  identity: "messageboard",
+export interface MessageBoardTypes {
+  event: MessageBoardEvent;
+  state: MessageBoardPluginState;
+  account: MessageBoardAccount;
+  thread: MessageBoardThread;
+  inbox: MessageBoardInbox;
+  browser: BaseBoundBrowser;
+  contact: never;
+}
 
+export const messageBoardBehavior: PlatformBehavior<MessageBoardTypes> = {
   emptyState: (): MessageBoardPluginState => ({
     graph: emptyGraphState(),
   }),

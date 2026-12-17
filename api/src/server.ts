@@ -25,7 +25,7 @@ export const createApp = (ctx: ServerContext) => {
   app.get("/health", (c) =>
     c.json({
       status: "ok",
-      platforms: ctx.registry.platforms.map((p) => p.scope),
+      platforms: [...ctx.platforms.keys()],
     }));
 
   // Mount routes

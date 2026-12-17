@@ -1,17 +1,12 @@
 // tests/plugins/messageboard/mod.ts
 // PlatformDefinition, tags, and layers for the messageboard test plugin.
 
-import { Context, Effect, Layer } from "effect";
+import { Context, Effect } from "effect";
 import type { Page } from "playwright";
+import { makePlatformLayer, type PlatformDependencies } from "@bernays/server/runtime";
 import {
-  type Injector,
-  makeInjectorTag,
-  makeProjectionTag,
-} from "@bernays/server/projections";
-import { makePlatformLayer } from "@bernays/server/runtime";
-import type {
-  PlatformDefinition,
-  PlatformService,
+  definePlatform,
+  type PlatformService,
 } from "@bernays/server/platforms";
 import {
   CanonicalId,
@@ -20,57 +15,22 @@ import {
   hash,
   ParticipantId,
 } from "@bernays/server/core";
-import type { BaseBoundBrowser } from "@bernays/server/views";
 
 import {
   MESSAGEBOARD_SCOPE,
   MessageBoardAnchorSchema,
-  type MessageBoardEvent,
   MessageBoardEventSchema,
-  type MessageBoardScope,
 } from "./schemas.ts";
-import {
-  messageBoardBehavior,
-  type MessageBoardInbox,
-  type MessageBoardPluginState,
-  type MessageBoardThread,
-} from "./behavior.ts";
+import { messageBoardBehavior, type MessageBoardTypes } from "./behavior.ts";
 import type { MessageBoardAccount } from "./account.ts";
 
-// =============================================================================
-// Injection / Projection tags & layers
-// =============================================================================
-
-export const MessageBoardInjection = makeInjectorTag<MessageBoardEvent>(
-  "messageboard/Injection",
-);
-
-export const MessageBoardProjection = makeProjectionTag<MessageBoardEvent>(
-  "messageboard/Projection",
-);
-
-// =============================================================================
-// Platform definition
-// =============================================================================
-
-export const messageBoardPlatform: PlatformDefinition<
-  MessageBoardScope,
-  "messageboard",
-  MessageBoardEvent,
-  ReturnType<typeof MessageBoardAnchorSchema.parse>,
-  MessageBoardThread,
-  MessageBoardInbox,
-  MessageBoardAccount,
-  BaseBoundBrowser,
-  never,
-  MessageBoardPluginState
-> = {
+export const messageBoardPlatform = definePlatform<MessageBoardTypes>({
   scope: MESSAGEBOARD_SCOPE,
   identity: "messageboard",
   eventSchema: MessageBoardEventSchema,
   anchorSchema: MessageBoardAnchorSchema,
   behavior: messageBoardBehavior,
-};
+});
 
 // =============================================================================
 // Actions
@@ -86,30 +46,25 @@ export type MessageBoardActionError =
 export interface MessageBoardActions {
   readonly readMessages: () => () => Effect.Effect<
     void,
-    MessageBoardActionError,
-    Injector<MessageBoardEvent>
+    MessageBoardActionError
   >;
   readonly postMessage: () => (
     content: string,
   ) => Effect.Effect<
     { success: true; messageId: string },
-    MessageBoardActionError,
-    Injector<MessageBoardEvent>
+    MessageBoardActionError
   >;
 }
 
 export interface MessageBoardActionDeps {
   readonly page: Page;
-  readonly account: MessageBoardAccount;
 }
 
 export const makeMessageBoardActions = (
   deps: MessageBoardActionDeps,
-): MessageBoardActions => ({
+) => ({ account, injector }: PlatformDependencies<MessageBoardTypes>): MessageBoardActions => ({
   readMessages: () => () =>
     Effect.gen(function* () {
-      const injector = yield* MessageBoardInjection;
-
       const messages = yield* Effect.tryPromise({
         try: () =>
           deps.page.evaluate(
@@ -167,8 +122,7 @@ export const makeMessageBoardActions = (
 
   postMessage: () => (content: string) =>
     Effect.gen(function* () {
-      const injector = yield* MessageBoardInjection;
-      const authorId = deps.account.id.split(":")[1] ?? deps.account.id;
+      const authorId = account.id.split(":")[1] ?? account.id;
 
       const result = yield* Effect.tryPromise({
         try: () =>
@@ -219,7 +173,7 @@ export const makeMessageBoardActions = (
         correlationId: CorrelationId(crypto.randomUUID()),
         timestamp: result.timestamp,
         canonicalId,
-        senderId: deps.account.id,
+        senderId: account.id,
         content,
         boardMessageId: result.id,
       }).pipe(
@@ -239,35 +193,17 @@ export const makeMessageBoardActions = (
 
 export class MessageBoardPlatform extends Context.Service<
   MessageBoardPlatform,
-  PlatformService<
-    MessageBoardScope,
-    "messageboard",
-    MessageBoardActions,
-    MessageBoardInbox,
-    MessageBoardThread,
-    BaseBoundBrowser,
-    never
-  >
+  PlatformService<MessageBoardTypes, MessageBoardActions>
 >()("messageboard/Platform") {}
 
-/**
- * Create a MessageBoard platform layer. Injection/projection layers are
- * created internally - caller only needs to provide EventStoreTag.
- */
 export const makeMessageBoardPlatformLayer = (
   account: MessageBoardAccount,
-  actions: MessageBoardActions,
-) =>
-  makePlatformLayer(
-    MessageBoardPlatform,
-    MessageBoardInjection,
-    MessageBoardProjection,
-    {
-      platform: messageBoardPlatform,
-      account,
-      actions,
-    },
-  );
+  actions: ReturnType<typeof makeMessageBoardActions>,
+) => makePlatformLayer(MessageBoardPlatform, {
+  platform: messageBoardPlatform,
+  account,
+  actions,
+});
 
 // Re-exports
 export {

@@ -58,7 +58,8 @@ export const CorrelationId = (value: string): CorrelationId =>
   value as CorrelationId;
 export const CausationId = (value: string): CausationId => value as CausationId;
 export const IntentId = (value: string): IntentId => value as IntentId;
-export const Scope = (value: string): Scope => value as Scope;
+export const Scope = <S extends string>(value: S): S & Scope =>
+  value as S & Scope;
 export const BrowserConfigId = (value: string): BrowserConfigId =>
   value as BrowserConfigId;
 export const BriefingId = (value: string): BriefingId => value as BriefingId;
