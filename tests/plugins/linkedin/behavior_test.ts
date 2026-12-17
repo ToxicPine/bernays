@@ -12,7 +12,6 @@ import { test } from "bun:test";
 import assert from "node:assert/strict";
 import {
   BrowserConfigId,
-  CanonicalId,
   ParticipantId,
   ThreadId,
 } from "@bernays/server/core";
@@ -231,7 +230,7 @@ test("behavior: materializeInbox returns threads with metadata", () => {
   assert.equal(inbox.syncedAt, undefined);
 
   // The thread should have 1 unread message (from OTHER, not SELF)
-  const meta = inbox.byThreadId[CanonicalId("msg-1")];
+  const meta = inbox.byThreadId["thread-1"];
   assert(meta != null);
   assert.deepEqual(meta.unreadCount, 1);
   assert.deepEqual(meta.isSponsored, false);
@@ -266,11 +265,10 @@ test("behavior: materializeThread returns messages in order", () => {
 
   const state = foldEvents([anchor, reply]);
 
-  // Thread is keyed by root canonicalId, not threadId
   const thread = linkedInBehavior.materializeThread(
     state,
     testAccount.id,
-    ThreadId(CanonicalId("msg-1")),
+    ThreadId("thread-1"),
   );
   assert(thread != null);
   assert.deepEqual(thread.messages.length, 2);
@@ -649,7 +647,7 @@ test("behavior: MessageMutated deletes message from thread", () => {
   const thread = linkedInBehavior.materializeThread(
     state,
     testAccount.id,
-    ThreadId(CanonicalId("msg-1")),
+    ThreadId("t1"),
   );
   assert(thread != null);
   // Deleted messages are filtered out
@@ -681,7 +679,7 @@ test("behavior: MessageMutated edits message content", () => {
   const thread = linkedInBehavior.materializeThread(
     state,
     testAccount.id,
-    ThreadId(CanonicalId("msg-1")),
+    ThreadId("t1"),
   );
   assert(thread != null);
   assert.deepEqual(thread.messages.length, 1);
@@ -820,12 +818,12 @@ test("behavior: full flow produces correct inbox", () => {
   assert.deepEqual(Object.keys(inbox.byThreadId).length, 2);
 
   // Thread 1: we replied, so 0 unread
-  const t1Meta = inbox.byThreadId[CanonicalId("m1")];
+  const t1Meta = inbox.byThreadId.t1;
   assert(t1Meta != null);
   assert.deepEqual(t1Meta.unreadCount, 0);
 
   // Thread 2: 1 unread from THIRD
-  const t2Meta = inbox.byThreadId[CanonicalId("m3")];
+  const t2Meta = inbox.byThreadId.t2;
   assert(t2Meta != null);
   assert.deepEqual(t2Meta.unreadCount, 1);
 

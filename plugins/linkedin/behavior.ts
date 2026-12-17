@@ -5,7 +5,7 @@ import {
   type BrowserConfigId,
   ParticipantId,
   type ParticipantId as ParticipantIdType,
-  ThreadId,
+  type ThreadId,
 } from "@bernays/server/core";
 import {
   addGraphMessage,
@@ -71,11 +71,8 @@ const getOrCreateContact = (state: LinkedInAccountState, id: string): ContactSta
 type MessageEvent = Extract<LinkedInEvent, { threadId: ThreadId }>;
 
 const applyMessage = (platform: LinkedInPluginState, event: MessageEvent): void => {
-  const { graph, conversations, threadIds } = platform;
-  // Only actions can reference an inbox key instead of a native conversation ID.
-  const id = event.type === "MessageSent"
-    ? threadIds.get(event.threadId) ?? event.threadId
-    : event.threadId;
+  const { graph, conversations } = platform;
+  const id = event.threadId;
   let conversation = conversations.get(id);
   if (!conversation) {
     conversation = {
@@ -106,8 +103,6 @@ const applyMessage = (platform: LinkedInPluginState, event: MessageEvent): void 
       conversation.anchor = event.anchor;
     }
     conversation.roots.add(event.canonicalId);
-    threadIds.set(event.canonicalId, id);
-    threadIds.set(event.anchor.conversationId, id);
   }
 
   let message;
@@ -302,18 +297,12 @@ const materializeThread = (
   threadId: ThreadId,
   since?: string,
 ): LinkedInThread | undefined => {
-  const id = platform.conversations.has(threadId)
-    ? threadId
-    : platform.threadIds.get(threadId);
-  if (!id) return;
-  const conversation = platform.conversations.get(id);
+  const conversation = platform.conversations.get(threadId);
   if (!conversation?.anchor.participants.includes(viewerId)) return;
   const { anchor, roots } = conversation;
-  const root = roots.values().next().value;
-  if (!root) return;
   // A time filter narrows the messages, never the membership history.
   const nodes = threadNodes(platform.graph, roots, (message) =>
-    message.threadId === id && (!since || message.timestamp >= since)
+    message.threadId === threadId && (!since || message.timestamp >= since)
   );
   const messages = nodes.filter((node) => !node.deleted).map(({ message, editedContent }) => ({
     id: message.canonicalId,
@@ -323,7 +312,7 @@ const materializeThread = (
   }));
   if (!messages.length) return;
   return {
-    threadId: ThreadId(root),
+    threadId,
     anchor: { ...anchor, participants: [...anchor.participants] },
     participants: anchor.participants.map((id) => ({ id })),
     messages,
