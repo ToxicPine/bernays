@@ -8,15 +8,6 @@ The runtime makes this feel exactly like that. The sockpuppet never thinks about
 browsers, event stores, network calls, or crash recovery. It thinks about
 conversations, people, and decisions.
 
-## Setup
-
-Before implementing a sockpuppet, load the `bernays` skill. If it isn't
-installed, install it first:
-
-```
-npx skills add ToxicPine/ambit-bernays
-```
-
 ## Mental Model
 
 Think of a human at a laptop. They open LinkedIn and see their inbox already
