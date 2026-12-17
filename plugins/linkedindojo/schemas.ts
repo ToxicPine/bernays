@@ -6,6 +6,7 @@ import { z } from "zod";
 import {
   BrowserConfigId,
   CanonicalId,
+  participantIdSchema,
   Scope,
   ThreadId,
 } from "@bernays/server/core";
@@ -15,10 +16,12 @@ import {
   MessageObservedBase,
 } from "@bernays/server/events";
 
-// Re-export anchor from LinkedIn plugin (same structure)
-import { LinkedInAnchorSchema } from "../linkedin/schemas.ts";
-export type { LinkedInAnchor } from "../linkedin/schemas.ts";
-export { LinkedInAnchorSchema };
+export const LinkedInAnchorSchema = z.object({
+  conversationId: z.string(),
+  participants: z.array(participantIdSchema("linkedin")),
+});
+
+export type LinkedInAnchor = z.infer<typeof LinkedInAnchorSchema>;
 
 // =============================================================================
 // Scope
