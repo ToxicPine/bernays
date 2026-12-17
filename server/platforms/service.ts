@@ -1,4 +1,4 @@
-import { Context, Effect, Layer, type Option, Schedule, Stream } from "effect";
+import { Context, Effect, Latch, Layer, type Option, Schedule, Stream } from "effect";
 import type { BrowserConfigId, ThreadId } from "$/core/branded.ts";
 import { type AccountInjector, makeInjector, makeProjection } from "$/projections/mod.ts";
 import { EventStoreTag } from "$/store/mod.ts";
@@ -35,9 +35,11 @@ const makePlatformState = <P extends PlatformTypes>(
       return { state, after: events.at(-1)?.eventId };
     });
 
+    const ready = yield* Latch.make(true);
     let live: Effect.Success<typeof replay> | undefined = yield* replay;
     yield* Effect.gen(function* () {
       const current = live ??= yield* replay;
+      yield* ready.open;
       yield* projection.subscribe(current.after).pipe(
         Stream.runForEach((events) => Effect.sync(() => apply(current.state, events))),
       );
@@ -46,6 +48,7 @@ const makePlatformState = <P extends PlatformTypes>(
       Effect.sandbox,
       Effect.tapError((cause) => {
         // A reducer may have partially mutated the graph. Never serve or resume it.
+        ready.closeUnsafe();
         live = undefined;
         return Effect.logError("Rebuilding platform state", { scope }, cause);
       }),
@@ -56,10 +59,12 @@ const makePlatformState = <P extends PlatformTypes>(
       Effect.forkScoped({ startImmediately: true }),
     );
 
-    const state = () => {
-      if (!live) throw new Error(`Rebuilding ${scope} state`);
-      return live.state;
-    };
+    // Check again after waking in case another batch failed before this reader ran.
+    const read = <A>(materialize: (state: P["state"]) => A): Effect.Effect<A> =>
+      Effect.suspend(() => live
+        ? Effect.succeed(materialize(live.state))
+        : Effect.andThen(ready.await, () => read(materialize))
+      );
 
     return {
       scope,
@@ -69,12 +74,13 @@ const makePlatformState = <P extends PlatformTypes>(
         append: (event) => Effect.asVoid(injector.submit({ ...event, accountId: account.id })),
       }),
       views: (account: P["account"], since?: string) => ({
-        inbox: () => behavior.materializeInbox(state(), account.id, since),
-        thread: (id: ThreadId) => behavior.materializeThread(state(), account.id, id, since),
+        inbox: read((state) => behavior.materializeInbox(state, account.id, since)),
+        thread: (id: ThreadId) =>
+          read((state) => behavior.materializeThread(state, account.id, id, since)),
         browsers: (running: ReadonlySet<BrowserConfigId>) =>
-          behavior.materializeBrowsers(state(), account, running),
+          read((state) => behavior.materializeBrowsers(state, account, running)),
         contact: (id: P["account"]["id"]) =>
-          behavior.materializeContact?.(state(), account.id, id),
+          read((state) => behavior.materializeContact?.(state, account.id, id)),
       }),
     };
   });

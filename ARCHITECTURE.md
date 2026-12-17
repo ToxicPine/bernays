@@ -206,7 +206,10 @@ The behavior's `deriveBrowsers` folds these events to determine browser status.
 The store deduplicates retries by `eventId`. Two observations of the same
 message can have different event IDs. The graph stores a single node for
 their common `canonicalId`. LinkedIn derives that ID from the platform,
-conversation ID and message URN when observing a message.
+conversation ID and message URN when observing a message. A LinkedIn
+`MessageSent` receipt records the action immediately. The message appears
+in the graph once sync observes its URN. This avoids duplicate replies without
+merging separate messages that happen to have identical text.
 
 ---
 
@@ -880,8 +883,9 @@ log. Neither process waits for a fresh browser observation before serving views.
 
 If the live reducer throws, it may have partially updated state. The layer
 logs the failure, stops serving views for that platform and retries a full
-replay with backoff. A repeatable failure keeps those views unavailable
-until the cause is fixed.
+replay with backoff. Worker reads wait for a successful rebuild and can be
+interrupted on shutdown. HTTP reads return 503 if still waiting after two
+seconds. A persistent failure keeps workers waiting until the cause is fixed.
 
 ### Binding an account
 

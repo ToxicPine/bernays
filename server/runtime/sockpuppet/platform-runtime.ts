@@ -37,15 +37,15 @@ export const makePlatformLayer = <Id, P extends PlatformTypes, Actions, R = neve
       scope,
       identity,
       participantId: account.id,
-      inbox: Effect.sync(views.inbox),
-      thread: (id) => Effect.sync(() => Option.fromNullishOr(views.thread(id))),
-      contact: (id) => Effect.sync(() => Option.fromNullishOr(views.contact(id))),
+      inbox: views.inbox,
+      thread: (id) => Effect.map(views.thread(id), Option.fromNullishOr),
+      contact: (id) => Effect.map(views.contact(id), Option.fromNullishOr),
       browsers: Effect.gen(function* () {
         const running = yield* Effect.filter(
           account.browserBindings,
           (binding) => pool.isRunning(binding.configId),
         );
-        return views.browsers(new Set(running.map((binding) => binding.configId)));
+        return yield* views.browsers(new Set(running.map((binding) => binding.configId)));
       }),
       actions: config.actions(deps),
     } satisfies PlatformService<P, Actions>;
