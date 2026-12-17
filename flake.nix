@@ -1,10 +1,15 @@
 {
+  description = "[bernays] Development environment";
+
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs/nixos-25.11";
     nixpkgs-unstable.url = "github:nixos/nixpkgs/nixpkgs-unstable";
+    # The current nix-systems default and unstable nixpkgs dropped Intel Macs.
+    systems.url = "github:nix-systems/default/da67096a3b9bf56a91d16901293e51ba5b49a27e";
     bun2nix = {
       url = "github:nix-community/bun2nix";
-      inputs.nixpkgs.follows = "nixpkgs-unstable";
+      inputs.nixpkgs.follows = "nixpkgs";
+      inputs.systems.follows = "systems";
       inputs.flake-parts.follows = "flake-parts";
     };
     flake-parts.url = "github:hercules-ci/flake-parts";
@@ -12,15 +17,15 @@
 
   outputs = inputs@{ flake-parts, ... }:
     flake-parts.lib.mkFlake { inherit inputs; } {
-      systems = [ "x86_64-linux" "aarch64-linux" "aarch64-darwin" "x86_64-darwin" ];
+      systems = import inputs.systems;
 
-      perSystem = { config, self', inputs', system, ... }:
+      perSystem = { inputs', system, ... }:
         let
           pkgs = import inputs.nixpkgs {
             inherit system;
             config.allowUnfree = true;
           };
-          unstablePkgs = import inputs.nixpkgs-unstable {
+          tools = if system == "x86_64-darwin" then pkgs else import inputs.nixpkgs-unstable {
             inherit system;
             config.allowUnfree = true;
           };
@@ -30,10 +35,17 @@
 
         in
         {
-          checks.typecheck = unstablePkgs.stdenvNoCC.mkDerivation {
+          checks.shellcheck = pkgs.runCommand "check-nix-launcher" {
+            nativeBuildInputs = [ pkgs.shellcheck ];
+          } ''
+            shellcheck --norc --enable=all --severity=style --extended-analysis=true -ax ${./nix}
+            touch "$out"
+          '';
+
+          checks.typecheck = tools.stdenvNoCC.mkDerivation {
             name = "bernays-typecheck";
             src = ./.;
-            nativeBuildInputs = [ bun2nix.hook ];
+            nativeBuildInputs = [ tools.bun bun2nix.hook ];
             bunDeps = bun2nix.fetchBunDeps { bunNix = ./bun.nix; };
             dontRunLifecycleScripts = true;
             buildPhase = "bun run --bun check";
@@ -46,15 +58,15 @@
               pkgs.flyctl
               pkgs.nodejs
               pkgs.esbuild
-              unstablePkgs.bun
+              tools.bun
               pkgs.csvlens
               pkgs.jq
-              pkgs.deterministic-zip
-              unstablePkgs.claude-code
+              tools.deterministic-zip
+              tools.claude-code
             ];
             shellHook = ''
               export ESBUILD=${pkgs.esbuild}/bin/esbuild
-              export ZIP_TOOL=${pkgs.deterministic-zip}/bin/deterministic-zip
+              export ZIP_TOOL=${tools.deterministic-zip}/bin/deterministic-zip
               alias bernays=just
             '';
           });
