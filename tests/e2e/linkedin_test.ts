@@ -65,7 +65,7 @@ const linkedInAccount: LinkedInAccount = {
 
 /** Parse a raw event object through LinkedInEventSchema. */
 const parseEvent = (raw: Record<string, unknown>) =>
-  LinkedInEventSchema.parse(raw);
+  LinkedInEventSchema.parse({ ...raw, accountId: SELF_ID });
 
 // =============================================================================
 // Test
@@ -584,7 +584,6 @@ test(
           scope: "linkedin",
           type: "AuthObserved",
           configId: "linkedin-test-browser",
-          participantId: `linkedin:${params.selfMemberId}`,
           status: "challenged",
           challengeType: "email",
         }));
@@ -604,7 +603,6 @@ test(
           scope: "linkedin",
           type: "AuthObserved",
           configId: "linkedin-test-browser",
-          participantId: `linkedin:${params.selfMemberId}`,
           status: "authenticated",
         }));
         yield* Effect.sleep(100);
@@ -622,7 +620,6 @@ test(
           scope: "linkedin",
           type: "AuthObserved",
           configId: "linkedin-test-browser",
-          participantId: `linkedin:${params.selfMemberId}`,
           status: "authenticated",
         }));
 

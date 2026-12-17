@@ -3,7 +3,7 @@
 
 import { Context, Effect, Layer } from "effect";
 import type { z } from "zod";
-import type { Scope } from "$/core/branded.ts";
+import type { ParticipantId, Scope } from "$/core/branded.ts";
 import { EventStoreTag, type StorableEvent } from "$/store/mod.ts";
 
 // =============================================================================
@@ -28,6 +28,9 @@ export const createInjectorError = (
 // Injector Interface
 // =============================================================================
 
+// Account-bound injectors supply the owner before validating the stored event.
+type InjectorInput<E> = E extends { accountId: ParticipantId } ? Omit<E, "accountId"> : E;
+
 /**
  * Injector provides type-safe, validated writes to the event store.
  *
@@ -44,7 +47,7 @@ export interface Injector<TEvent extends StorableEvent> {
   readonly scope: Scope;
 
   /** Append a single event after validation. */
-  readonly append: (event: TEvent) => Effect.Effect<void, InjectorError>;
+  readonly append: (event: InjectorInput<TEvent>) => Effect.Effect<void, InjectorError>;
 }
 
 // =============================================================================
@@ -84,6 +87,7 @@ export const makeInjectionLayer = <TEvent extends StorableEvent>(
   tag: Context.Service<any, Injector<TEvent>>,
   scope: Scope,
   schema: z.ZodType<TEvent>,
+  accountId?: ParticipantId,
 ): Layer.Layer<Context.Service.Identifier<typeof tag>, never, EventStoreTag> =>
   Layer.effect(
     tag,
@@ -94,7 +98,9 @@ export const makeInjectionLayer = <TEvent extends StorableEvent>(
         scope,
         append: (event) =>
           Effect.gen(function* () {
-            const parseResult = schema.safeParse(event);
+            const parseResult = schema.safeParse(
+              accountId ? { ...event, accountId } : event,
+            );
             if (!parseResult.success) {
               return yield* Effect.fail(
                 createInjectorError(

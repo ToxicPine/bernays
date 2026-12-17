@@ -27,6 +27,7 @@ import type { LinkedInAccount } from "./account.ts";
 import {
   LinkedInAnchorMessageObservedSchema,
   LinkedInAuthObservedSchema,
+  LinkedInConversationParticipantsObservedSchema,
   LinkedInConversationsSyncedSchema,
   type LinkedInEvent,
   LinkedInMessageObservedSchema,
@@ -272,7 +273,6 @@ const voyagerFetch = async <T>(
 /** Check auth status and emit AuthObserved */
 const observeAuth = async (
   ctx: LinkedInCdpContext,
-  account: LinkedInAccount,
   configId: string,
   injection: Injector<LinkedInEvent>,
 ): Promise<"authenticated" | "expired" | "challenged"> => {
@@ -315,12 +315,9 @@ const observeAuth = async (
         scope: "linkedin",
         type: "AuthObserved",
         configId,
-        participantId: account.id,
         status: "challenged",
         challengeType,
-      })).pipe(
-        Effect.catch(() => Effect.void),
-      ),
+      })),
     );
 
     return "challenged";
@@ -337,11 +334,8 @@ const observeAuth = async (
       scope: "linkedin",
       type: "AuthObserved",
       configId,
-      participantId: account.id,
       status,
-    })).pipe(
-      Effect.catch(() => Effect.void),
-    ),
+    })),
   );
 
   return status;
@@ -364,7 +358,7 @@ const observeProfileViewingMode = async (
 const observeInbox = async (
   ctx: LinkedInCdpContext,
   account: LinkedInAccount,
-  _configId: string,
+  memberships: Map<string, string>,
   injection: Injector<LinkedInEvent>,
   seenMessages: Set<string>,
 ): Promise<{ threadCount: number }> => {
@@ -387,8 +381,9 @@ const observeInbox = async (
 
     threadCount++;
 
-    // Extract participants
-    const participants: ParticipantIdType<"linkedin">[] = [];
+    // The inbox belongs to self. LinkedIn can omit self from the returned roster.
+    const members = new Set<ParticipantIdType<"linkedin">>([selfId]);
+    let completeRoster = conversation.participants !== undefined;
     if (conversation.participants) {
       for (const p of conversation.participants) {
         const miniProfile = p["com.linkedin.voyager.messaging.MessagingMember"]
@@ -396,14 +391,27 @@ const observeInbox = async (
         const memberId = extractMemberId(miniProfile?.entityUrn) ??
           extractMemberId(p.hostIdentityUrn);
         if (memberId) {
-          participants.push(ParticipantId("linkedin", memberId));
+          members.add(ParticipantId("linkedin", memberId));
+        } else {
+          completeRoster = false;
         }
       }
     }
 
-    // Ensure self is in participants
-    if (!participants.some((p) => p === selfId)) {
-      participants.push(selfId);
+    // Roster changes matter even when all messages have already been seen.
+    const participants = [...members].sort();
+    const membership = JSON.stringify(participants);
+    // An omitted or unparseable participant is not evidence that someone left.
+    if (completeRoster && memberships.get(conversationId) !== membership) {
+      await Effect.runPromise(
+        injection.append(LinkedInConversationParticipantsObservedSchema.parse({
+          scope: "linkedin",
+          type: "ConversationParticipantsObserved",
+          threadId: conversationId,
+          participants,
+        })),
+      );
+      memberships.set(conversationId, membership);
     }
 
     // Process messages (events)
@@ -430,7 +438,6 @@ const observeInbox = async (
         isFirstInThread = false;
         continue;
       }
-      seenMessages.add(messageUrn);
 
       const canonicalId = await messageCanonicalId(conversationId, messageUrn);
 
@@ -465,11 +472,9 @@ const observeInbox = async (
             threadId: conversationId,
             anchor: {
               conversationId,
-              participants: participants.map(String),
+              participants,
             },
-          })).pipe(
-            Effect.catch(() => Effect.void),
-          ),
+          })),
         );
       } else {
         // Emit MessageObserved
@@ -484,27 +489,13 @@ const observeInbox = async (
             content,
             threadId: conversationId,
             predecessorId,
-          })).pipe(
-            Effect.catch(() => Effect.void),
-          ),
+          })),
         );
       }
 
+      seenMessages.add(messageUrn);
       lastCanonicalId = canonicalId;
       isFirstInThread = false;
-    }
-
-    // Update contact info from conversation participants
-    if (conversation.participants) {
-      for (const p of conversation.participants) {
-        const miniProfile = p["com.linkedin.voyager.messaging.MessagingMember"]
-          ?.miniProfile;
-        if (!miniProfile) continue;
-        const memberId = extractMemberId(miniProfile.entityUrn);
-        if (!memberId) continue;
-        // Contact info is tracked implicitly via AnchorMessageObserved
-        // and MessageObserved events in the behavior layer
-      }
     }
   }
 
@@ -514,12 +505,9 @@ const observeInbox = async (
     injection.append(LinkedInConversationsSyncedSchema.parse({
       scope: "linkedin",
       type: "ConversationsSynced",
-      participantId: account.id,
       threadCount,
       syncedAt,
-    })).pipe(
-      Effect.catch(() => Effect.void),
-    ),
+    })),
   );
 
   return { threadCount };
@@ -560,6 +548,7 @@ export const makeLinkedInSync = (
     let cycle = 0;
     let profileViewingMode: LinkedInProfileViewingMode = "full";
     const seenMessages = new Set<string>();
+    const memberships = new Map<string, string>();
 
     yield* Effect.repeat(
       Effect.gen(function* () {
@@ -585,11 +574,8 @@ export const makeLinkedInSync = (
             scope: "linkedin",
             type: "AuthObserved",
             configId: String(configId),
-            participantId: account.id,
             status: "expired",
-          })).pipe(
-            Effect.catch(() => Effect.void),
-          );
+          }));
           return;
         }
 
@@ -599,7 +585,7 @@ export const makeLinkedInSync = (
             // 1. Auth check
             const authStatus = yield* Effect.tryPromise({
               try: () =>
-                observeAuth(ctx, account, String(configId), injection),
+                observeAuth(ctx, String(configId), injection),
               catch: (err) => `Auth Check Error: ${err}`,
             });
 
@@ -619,12 +605,9 @@ export const makeLinkedInSync = (
                 scope: "linkedin",
                 type: "AuthObserved",
                 configId: String(configId),
-                participantId: account.id,
                 status: "authenticated",
                 profileViewingMode,
-              })).pipe(
-                Effect.catch(() => Effect.void),
-              );
+              }));
             }
 
             // 3. Inbox sync
@@ -633,7 +616,7 @@ export const makeLinkedInSync = (
                 observeInbox(
                   ctx,
                   account,
-                  String(configId),
+                  memberships,
                   injection,
                   seenMessages,
                 ),

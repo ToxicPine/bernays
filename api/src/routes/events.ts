@@ -192,22 +192,9 @@ export const eventsRoutes = (ctx: ServerContext) => {
       query = { type: "all" };
     }
 
-    const fetchResult = await Effect.runPromise(
-      Effect.result(ctx.eventStore.fetch(query)),
-    );
-
-    if (Result.isFailure(fetchResult)) {
-      return c.json(
-        EventsListResponseSchema.parse({
-          events: [],
-          pagination: { total: 0, offset, limit, hasMore: false },
-        }),
-        200,
-      );
-    }
-
-    const total = fetchResult.success.length;
-    const page = fetchResult.success.slice(offset, offset + limit);
+    const events = await Effect.runPromise(ctx.eventStore.fetch(query));
+    const total = events.length;
+    const page = events.slice(offset, offset + limit);
 
     return c.json(
       EventsListResponseSchema.parse({

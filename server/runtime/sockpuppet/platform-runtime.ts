@@ -108,6 +108,7 @@ export function makePlatformLayer<
     injectionTag,
     platform.scope,
     platform.eventSchema,
+    account.id,
   );
   const projectionLayer = makeProjectionLayer(
     projectionTag,

@@ -1,7 +1,7 @@
 // api/src/bus.ts
 // Event bus — validate, enrich, and inject events into the store
 
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import { type Scope, Scope as makeScope } from "@bernays/server/core";
 import type { StorableEvent } from "@bernays/server/store";
 import type { ServerContext } from "./context.ts";
@@ -90,6 +90,16 @@ export const submitEvent = (
 
     const event = parseResult.data;
 
+    const accounts = ctx.accountStores.get(scope);
+    if (accounts && "accountId" in event && (
+      typeof event.accountId !== "string" ||
+      Option.isNone(yield* accounts.get(event.accountId))
+    )) {
+      return yield* Effect.fail(
+        busError("ValidationFailed", "A registered accountId is required"),
+      );
+    }
+
     // Inject into the event store
     const injector = ctx.injectors.get(scope);
     if (!injector) {
@@ -101,14 +111,11 @@ export const submitEvent = (
       );
     }
 
-    const injectResult = yield* injector.append(event).pipe(
+    yield* injector.append(event).pipe(
       Effect.mapError((err) =>
         busError("InjectionFailed", err.message, err.cause)
       ),
     );
-
-    // injectResult is void on success
-    void injectResult;
 
     return event;
   });
