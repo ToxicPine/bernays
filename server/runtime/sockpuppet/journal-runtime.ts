@@ -4,7 +4,7 @@ import { makeJournalScope } from "$/core/scope.ts";
 import { JournalEntrySchema } from "$/events/journal.ts";
 import { makeInjector, makeProjection } from "$/projections/mod.ts";
 import { EventStoreTag } from "$/store/mod.ts";
-import { Journal, type JournalService } from "./services.ts";
+import { Journal, JournalError, type JournalService } from "./services.ts";
 
 export const makeJournalLayer = (
   participantId: ParticipantId,
@@ -27,9 +27,12 @@ export const makeJournalLayer = (
           timestamp: new Date().toISOString(),
           participantId,
           ...(threadId ? { threadId: ThreadId(threadId) } : {}),
-        })),
+        })).pipe(
+          Effect.mapError((cause) => new JournalError({ operation: "record", cause })),
+        ),
       entries: (since) =>
         projection.query(since).pipe(
+          Effect.mapError((cause) => new JournalError({ operation: "entries", cause })),
           Effect.map((events) =>
             [...events].sort((a, b) => a.timestamp.localeCompare(b.timestamp))
           ),

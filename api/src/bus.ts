@@ -73,29 +73,9 @@ export const submitEvent = (
       );
     }
 
-    const parseResult = platform.eventSchema.safeParse(payload);
-    if (!parseResult.success) {
-      return yield* Effect.fail(
-        busError(
-          "ValidationFailed",
-          `Event Validation Failed: ${parseResult.error.message}`,
-        ),
-      );
-    }
-
-    const event = parseResult.data;
-
-    if (
-      !("accountId" in event) || typeof event.accountId !== "string" ||
-      !(yield* platform.hasAccount(event.accountId))
-    ) {
-      return yield* Effect.fail(
-        busError("ValidationFailed", "A registered accountId is required"),
-      );
-    }
-
-    yield* ctx.eventStore.append([event]).pipe(
-      Effect.mapError((err) => busError("InjectionFailed", err.message, err.cause)),
+    return yield* platform.submit(payload).pipe(
+      Effect.mapError((err) =>
+        busError(err.code === "AppendFailed" ? "InjectionFailed" : err.code, err.message, err.cause)
+      ),
     );
-    return event;
   });

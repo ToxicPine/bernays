@@ -1,5 +1,6 @@
 export {
   Journal,
+  JournalError,
   type JournalEntry,
   type JournalEntryInput,
   type JournalService,

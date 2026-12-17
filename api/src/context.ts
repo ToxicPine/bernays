@@ -7,7 +7,7 @@ import {
   EventStoreTag,
 } from "@bernays/server/store";
 import type { PlatformDefinition, PlatformState, PlatformTypes } from "@bernays/server/platforms";
-import { makeProjection, type Projection } from "@bernays/server/projections";
+import { createInjectorError, makeProjection, type Projection } from "@bernays/server/projections";
 import { BRIEFING_SCOPE, ParticipantId, participantIdSchema, type Scope } from "@bernays/server/core";
 import { type BriefingEvent, BriefingEventSchema } from "@bernays/server/events";
 import {
@@ -24,20 +24,24 @@ export const bindPlatform = <P extends PlatformTypes>(
     list: () => Effect.Effect<readonly P["account"][]>;
   },
 ) => {
-  const { scope, identity, eventSchema } = platform;
+  const { scope, identity } = platform;
   const participant = participantIdSchema(identity);
   const get = (id: string) => accounts.get(ParticipantId(identity, id));
   return {
     scope,
-    eventSchema,
     get,
     list: accounts.list,
-    hasAccount: (id: string) => {
-      const result = participant.safeParse(id);
-      return result.success
-        ? Effect.map(accounts.get(result.data), Option.isSome)
-        : Effect.succeed(false);
-    },
+    submit: (payload: unknown) =>
+      state.submit(payload, (event) => Effect.gen(function* () {
+        // The platform schema decides which events require an owner.
+        if (!("accountId" in event)) return;
+        const id = participant.safeParse(event.accountId);
+        if (!id.success || Option.isNone(yield* accounts.get(id.data))) {
+          return yield* Effect.fail(
+            createInjectorError("ValidationFailed", "A registered accountId is required"),
+          );
+        }
+      })),
     views: (id: string, since?: string) =>
       Effect.gen(function* () {
         const account = yield* get(id);

@@ -1,6 +1,6 @@
 import { type Context, Effect, Layer, Option } from "effect";
 import { BrowserPool, type BrowserPoolService } from "$/browsers/mod.ts";
-import type { Injector } from "$/projections/mod.ts";
+import type { AccountInjector } from "$/projections/mod.ts";
 import type {
   Platform,
   PlatformService,
@@ -10,7 +10,7 @@ import type {
 export interface PlatformDependencies<P extends PlatformTypes> {
   readonly account: P["account"];
   readonly pool: BrowserPoolService;
-  readonly injector: Injector<P["event"]>;
+  readonly injector: AccountInjector<P["event"]>;
 }
 
 /** Only the platform service escapes the layer. Actions capture their dependencies. */
