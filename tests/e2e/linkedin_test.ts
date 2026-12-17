@@ -8,7 +8,7 @@
 //
 // Requires:
 //   - .linkedin-cookies.json  (run: bun tests/scripts/linkedin-auth.ts)
-//   - .linkedin-test-params.json (hand-written, see LINKEDIN_TESTING.md)
+//   - .linkedin-test-params.json (see LinkedInTestParamsSchema in tests/lib/linkedin-params.ts)
 //
 // Run: nix develop -c bun test tests/e2e/linkedin_test.ts
 

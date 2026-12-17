@@ -1,5 +1,5 @@
 // plugins/linkedin/schemas.ts
-// LinkedIn platform event schemas — the complete event catalog per LINKEDIN_TESTING.md
+// LinkedIn platform event schemas — the complete event catalog
 
 import { z } from "zod";
 import {

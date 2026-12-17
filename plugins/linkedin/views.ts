@@ -1,5 +1,5 @@
 // plugins/linkedin/views.ts
-// LinkedIn-specific thread and inbox views per LINKEDIN_TESTING.md
+// LinkedIn-specific thread and inbox views
 
 import type { BaseInboxView, BaseThreadView } from "@bernays/server/views";
 import type { LinkedInAnchor } from "./schemas.ts";

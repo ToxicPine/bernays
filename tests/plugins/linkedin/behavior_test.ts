@@ -2,8 +2,7 @@
 // Unit tests for LinkedIn plugin behavior — pure state + materialization
 //
 // These tests exercise the event reducer (applyEvent) and view materialization
-// functions without any browser or network dependencies. They verify the
-// specification from LINKEDIN_TESTING.md.
+// functions without any browser or network dependencies.
 //
 // Events are constructed as raw input objects and run through
 // LinkedInEventSchema.parse() so Zod transforms produce real branded types.

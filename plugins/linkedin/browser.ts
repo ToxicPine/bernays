@@ -1,5 +1,5 @@
 // plugins/linkedin/browser.ts
-// LinkedIn browser view — discriminated union on authStatus per LINKEDIN_TESTING.md
+// LinkedIn browser view — discriminated union on authStatus
 
 import type { BaseBoundBrowser } from "@bernays/server/views";
 
