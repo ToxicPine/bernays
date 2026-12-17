@@ -7,12 +7,9 @@
 //   + Journal for decision memory
 //   + local Playwright browser (CDP) with page.route interception
 
-import {
-  assertEquals,
-  assertExists,
-  assertGreater,
-  assertMatch,
-} from "@std/assert";
+import { test } from "bun:test";
+import { step } from "../lib/step.ts";
+import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { Effect, Layer, Option } from "effect";
 import { BrowserConfigId, ParticipantId, ThreadId } from "@bernays/server/core";
@@ -33,14 +30,14 @@ import {
   makeJournalLayer,
   makeJournalScope,
 } from "@bernays/server/runtime";
-import { createBoard } from "$/lib/board.ts";
+import { createBoard } from "../lib/board.ts";
 import {
   makeMessageBoardActions,
   makeMessageBoardPlatformLayer,
   MESSAGEBOARD_SCOPE,
   MessageBoardPlatform,
-} from "$/plugins/messageboard/mod.ts";
-import type { MessageBoardAccount } from "$/plugins/messageboard/mod.ts";
+} from "../plugins/messageboard/mod.ts";
+import type { MessageBoardAccount } from "../plugins/messageboard/mod.ts";
 
 // =============================================================================
 // Constants
@@ -77,11 +74,9 @@ const baseLayers = BrowserPoolLive(stubPool).pipe(
 // Test
 // =============================================================================
 
-Deno.test({
-  name: "messageboard: e2e sockpuppet with reactive state",
-  sanitizeResources: false,
-  sanitizeOps: false,
-  fn: async (t) => {
+test(
+  "messageboard: e2e sockpuppet with reactive state",
+  async () => {
     const boardHandler = createBoard(BOARD_API_KEY);
 
     let page: import("playwright").Page | null = null;
@@ -89,7 +84,7 @@ Deno.test({
 
     // ── Step 1: seed messages on the board ────────────────────────────────
 
-    await t.step("seed messages on the board", async () => {
+    await step("seed messages on the board", async () => {
       const seedRes = await boardHandler(
         new Request(`${BOARD_URL}/messages`, {
           method: "POST",
@@ -100,18 +95,16 @@ Deno.test({
           body: JSON.stringify({ author: "human-alice", content: "Hello?" }),
         }),
       );
-      assertEquals(seedRes.status, 201);
+      assert.deepEqual(seedRes.status, 201);
       const msg = await seedRes.json() as { author: string; content: string };
-      assertEquals(msg.author, "human-alice");
-      assertEquals(msg.content, "Hello?");
+      assert.deepEqual(msg.author, "human-alice");
+      assert.deepEqual(msg.content, "Hello?");
     });
 
     // ── Step 2: launch browser and wire routes ────────────────────────────
 
-    await t.step("launch browser and wire routes", async () => {
-      const executablePath = Deno.env.get(
-        "PLAYWRIGHT_LAUNCH_OPTIONS_EXECUTABLE_PATH",
-      );
+    await step("launch browser and wire routes", async () => {
+      const executablePath = Bun.env.PLAYWRIGHT_LAUNCH_OPTIONS_EXECUTABLE_PATH;
       const browser = await chromium.launch({
         headless: true,
         ...(executablePath && { executablePath }),
@@ -151,7 +144,7 @@ Deno.test({
       journalEvents: StorableEvent[];
     } | null = null;
 
-    await t.step("run sockpuppet", async () => {
+    await step("run sockpuppet", async () => {
       if (!page) throw new Error("page not initialised");
 
       // Create actions (injector is obtained from Effect context when actions execute)
@@ -243,47 +236,46 @@ Deno.test({
 
     // ── Step 4: assertions ────────────────────────────────────────────────
 
-    await t.step("verify reactive pipeline: inbox updated after inject", () => {
+    await step("verify reactive pipeline: inbox updated after inject", () => {
       if (!sockpuppetResult) throw new Error("sockpuppet did not run");
-      assertEquals(sockpuppetResult.initialThreadCount, 0);
-      assertGreater(sockpuppetResult.updatedThreadCount, 0);
+      assert.deepEqual(sockpuppetResult.initialThreadCount, 0);
+      assert(sockpuppetResult.updatedThreadCount > 0);
     });
 
-    await t.step("verify messageboard events in store", () => {
+    await step("verify messageboard events in store", () => {
       if (!sockpuppetResult) throw new Error("sockpuppet did not run");
       const events = sockpuppetResult.messageboardEvents;
 
       // Should have AnchorMessageObserved (from readMessages) and MessageSent (from postMessage)
-      assertGreater(events.length, 0, "Should have messageboard events");
+      assert(events.length > 0, "Should have messageboard events");
 
       const anchorEvents = events.filter((e) =>
         e.type === "AnchorMessageObserved"
       );
       const sentEvents = events.filter((e) => e.type === "MessageSent");
 
-      assertGreater(
-        anchorEvents.length,
-        0,
+      assert(
+        anchorEvents.length > 0,
         "Should have AnchorMessageObserved events",
       );
-      assertGreater(sentEvents.length, 0, "Should have MessageSent events");
+      assert(sentEvents.length > 0, "Should have MessageSent events");
 
       // Verify event structure
       for (const event of events) {
-        assertEquals(
+        assert.deepEqual(
           event.scope,
           MESSAGEBOARD_SCOPE,
           "Event scope should be messageboard",
         );
-        assertExists(event.eventId, "Event should have eventId");
-        assertMatch(
+        assert(event.eventId != null, "Event should have eventId");
+        assert.match(
           event.eventId,
           /^[0-9a-f-]{36}$/,
           "eventId should be UUID format",
         );
-        assertExists(event.timestamp, "Event should have timestamp");
+        assert(event.timestamp != null, "Event should have timestamp");
         // Timestamp should be ISO 8601 format
-        assertEquals(
+        assert.deepEqual(
           isNaN(Date.parse(event.timestamp)),
           false,
           "timestamp should be valid ISO date",
@@ -291,47 +283,47 @@ Deno.test({
       }
     });
 
-    await t.step("verify journal events in store", () => {
+    await step("verify journal events in store", () => {
       if (!sockpuppetResult) throw new Error("sockpuppet did not run");
       const events = sockpuppetResult.journalEvents;
 
-      assertGreater(events.length, 0, "Should have journal events");
+      assert(events.length > 0, "Should have journal events");
 
       // Verify journal event structure - scope is per-participant
       const expectedScope = makeJournalScope(BOT_ACCOUNT.id);
       for (const event of events) {
-        assertEquals(
+        assert.deepEqual(
           event.scope,
           expectedScope,
           `Journal event scope should be '${expectedScope}'`,
         );
-        assertExists(event.eventId, "Journal event should have eventId");
-        assertMatch(
+        assert(event.eventId != null, "Journal event should have eventId");
+        assert.match(
           event.eventId,
           /^[0-9a-f-]{36}$/,
           "eventId should be UUID format",
         );
-        assertExists(event.timestamp, "Journal event should have timestamp");
+        assert(event.timestamp != null, "Journal event should have timestamp");
       }
     });
 
-    await t.step("verify journal entries have correct structure", () => {
+    await step("verify journal entries have correct structure", () => {
       if (!sockpuppetResult) throw new Error("sockpuppet did not run");
       const entries = sockpuppetResult.journalEntries;
 
-      assertGreater(entries.length, 0, "Should have journal entries");
+      assert(entries.length > 0, "Should have journal entries");
 
       // Verify journal entry structure (the typed entries returned by journal.entries())
       for (const entry of entries) {
-        assertExists(entry.kind, "Journal entry should have kind");
-        assertEquals(
+        assert(entry.kind != null, "Journal entry should have kind");
+        assert.deepEqual(
           entry.kind,
           "replied",
           "Journal entry kind should be 'replied'",
         );
-        assertExists(entry.threadId, "Journal entry should have threadId");
+        assert(entry.threadId != null, "Journal entry should have threadId");
         // Verify participantId is set (journals are filtered by this)
-        assertEquals(
+        assert.deepEqual(
           entry.participantId,
           BOT_ACCOUNT.id,
           "Journal entry should belong to the bot's participantId",
@@ -339,20 +331,20 @@ Deno.test({
       }
     });
 
-    await t.step("verify bot reply visible on board", async () => {
+    await step("verify bot reply visible on board", async () => {
       const res = await boardHandler(
         new Request(`${BOARD_URL}/messages`, {
           headers: { "Authorization": `Bearer ${BOARD_API_KEY}` },
         }),
       );
-      assertEquals(res.status, 200);
+      assert.deepEqual(res.status, 200);
       const messages = await res.json() as Array<{ author: string }>;
-      assertGreater(messages.filter((m) => m.author === "bot").length, 0);
+      assert(messages.filter((m) => m.author === "bot").length > 0);
     });
 
     // ── Step 5: external inject, verify reactive state update ─────────────
 
-    await t.step("inject event externally, verify state updates", async () => {
+    await step("inject event externally, verify state updates", async () => {
       if (!page) throw new Error("page not initialised");
 
       // Seed another message directly on the board
@@ -398,15 +390,16 @@ Deno.test({
       );
 
       // Board has: "Hello?", bot reply, "Anyone else here?" → ≥ 1 thread
-      assertGreater(threadCount, 0);
+      assert(threadCount > 0);
     });
 
     // ── Teardown ──────────────────────────────────────────────────────────
 
-    await t.step("stop browser", async () => {
+    await step("stop browser", async () => {
       await browserCleanup?.();
       browserCleanup = null;
       page = null;
     });
   },
-});
+  30_000,
+);

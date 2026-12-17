@@ -2,7 +2,7 @@
 // Type-safe, filtered access to the event store (read-side mirror of Injection)
 
 import { Context, Effect, Layer, Stream } from "effect";
-import type { z } from "@zod/zod";
+import type { z } from "zod";
 import type { Scope } from "$/core/branded.ts";
 import {
   type EventStoreError,

@@ -5,8 +5,8 @@ primary_region = "iad"
   dockerfile = "Dockerfile"
 
 [processes]
-  api = "deno run --allow-all api/src/main.ts"
-  worker = "deno run --allow-all agents/src/main.ts"
+  api = "bun api/src/main.ts"
+  worker = "bun agents/src/main.ts"
 
 [env]
   DATABASE_URL = "postgres://agent-database-xyz.flycast"

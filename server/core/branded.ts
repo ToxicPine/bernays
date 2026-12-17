@@ -1,7 +1,7 @@
 // packages/master/src/core/branded.ts
 // Branded types for compile-time ID safety
 
-import { z } from "@zod/zod";
+import { z } from "zod";
 
 /**
  * Branded type utility - adds a phantom type tag to T.

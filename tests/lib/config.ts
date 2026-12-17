@@ -1,7 +1,7 @@
 // tests/lib/config.ts
 // E2E test configuration
 
-import { z } from "@zod/zod";
+import { z } from "zod";
 
 export const E2EConfigSchema = z.object({
   browserbaseApiKey: z.string().min(1),
@@ -24,7 +24,7 @@ export type E2EConfig = z.infer<typeof E2EConfigSchema>;
 
 const loadEnvFile = async (path: string): Promise<void> => {
   try {
-    const content = await Deno.readTextFile(path);
+    const content = await Bun.file(path).text();
     for (const line of content.split("\n")) {
       const trimmed = line.trim();
       if (!trimmed || trimmed.startsWith("#")) continue;
@@ -38,8 +38,8 @@ const loadEnvFile = async (path: string): Promise<void> => {
       ) {
         value = value.slice(1, -1);
       }
-      if (key && !Deno.env.get(key)) {
-        Deno.env.set(key, value);
+      if (key && !Bun.env[key]) {
+        Bun.env[key] = value;
       }
     }
   } catch {
@@ -66,14 +66,14 @@ const loadEnvAndParse = async () => {
   await loadEnvFile(`${projectRoot}/.env.test`);
 
   return E2EConfigSchema.safeParse({
-    browserbaseApiKey: Deno.env.get("BROWSERBASE_API_KEY") ?? "",
-    browserbaseProjectId: Deno.env.get("BROWSERBASE_PROJECT_ID") ?? "",
-    browserbaseContextId: Deno.env.get("BROWSERBASE_CONTEXT_ID") ?? "",
-    databaseUrl: Deno.env.get("DATABASE_URL") ?? "",
-    flyAppName: Deno.env.get("FLY_APP_NAME") ?? "virtual-bernays",
-    testTimeout: parseInt(Deno.env.get("E2E_TEST_TIMEOUT") ?? "120000", 10),
+    browserbaseApiKey: Bun.env.BROWSERBASE_API_KEY ?? "",
+    browserbaseProjectId: Bun.env.BROWSERBASE_PROJECT_ID ?? "",
+    browserbaseContextId: Bun.env.BROWSERBASE_CONTEXT_ID ?? "",
+    databaseUrl: Bun.env.DATABASE_URL ?? "",
+    flyAppName: Bun.env.FLY_APP_NAME ?? "virtual-bernays",
+    testTimeout: parseInt(Bun.env.E2E_TEST_TIMEOUT ?? "120000", 10),
     browserTimeout: parseInt(
-      Deno.env.get("E2E_BROWSER_TIMEOUT") ?? "60000",
+      Bun.env.E2E_BROWSER_TIMEOUT ?? "60000",
       10,
     ),
   });
@@ -96,7 +96,7 @@ export const loadConfig = async (): Promise<E2EConfig> => {
     "DATABASE_URL",
   ];
 
-  const missing = requiredVars.filter((v) => !Deno.env.get(v));
+  const missing = requiredVars.filter((v) => !Bun.env[v]);
 
   if (missing.length > 0) {
     throw new Error(
@@ -127,8 +127,8 @@ export const loadLocalTestConfig = async (): Promise<LocalTestConfig> => {
   await loadEnvFile(`${projectRoot}/.env.test`);
 
   const result = LocalTestConfigSchema.safeParse({
-    headless: Deno.env.get("HEADLESS") === "true",
-    userDataDir: Deno.env.get("USER_DATA_DIR") || undefined,
+    headless: Bun.env.HEADLESS === "true",
+    userDataDir: Bun.env.USER_DATA_DIR || undefined,
   });
 
   if (result.success) {

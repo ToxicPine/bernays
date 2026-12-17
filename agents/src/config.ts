@@ -2,17 +2,18 @@
 // Environment configuration
 
 import { AgentId } from "@bernays/server/core";
-import { join } from "@std/path";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 const loadAgentId = (): string | null => {
   const projectRoot = join(import.meta.dirname!, "..");
   const bernaysFile = join(projectRoot, ".bernays");
 
   try {
-    const content = Deno.readTextFileSync(bernaysFile);
+    const content = readFileSync(bernaysFile, "utf8");
     return content.trim();
   } catch {
-    return Deno.env.get("BERNAYS_AGENT_ID") ?? null;
+    return Bun.env.BERNAYS_AGENT_ID ?? null;
   }
 };
 
@@ -23,10 +24,10 @@ if (!agentId) {
 }
 
 export const config = {
-  browserbaseApiKey: Deno.env.get("BROWSERBASE_API_KEY")!,
-  browserbaseContextId: Deno.env.get("BROWSERBASE_CONTEXT_ID")!,
-  databaseUrl: Deno.env.get("DATABASE_URL")!,
-  accountId: Deno.env.get("ACCOUNT_ID") ?? "demo-account",
+  browserbaseApiKey: Bun.env.BROWSERBASE_API_KEY!,
+  browserbaseContextId: Bun.env.BROWSERBASE_CONTEXT_ID!,
+  databaseUrl: Bun.env.DATABASE_URL!,
+  accountId: Bun.env.ACCOUNT_ID ?? "demo-account",
   agentId: AgentId(agentId),
-  runSockpuppet: Deno.env.get("RUN_SOCKPUPPET") === "1",
+  runSockpuppet: Bun.env.RUN_SOCKPUPPET === "1",
 } as const;

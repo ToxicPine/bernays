@@ -65,7 +65,6 @@ export interface ServerContext {
 // Platform Registration
 // =============================================================================
 
-// deno-lint-ignore no-explicit-any
 const asPlatform = (
   p: PlatformDefinition<any, any, any, any, any, any, any, any, any, any>,
 ): AnyPlatform => p as AnyPlatform;

@@ -2,7 +2,7 @@
 // Platform definitions - PlatformBehavior and PlatformDefinition interfaces
 
 import { Effect } from "effect";
-import { z } from "@zod/zod";
+import { z } from "zod";
 import type {
   BrowserConfigId,
   ParticipantId,
@@ -80,7 +80,6 @@ export type PlatformMethod<
  * the index signature in Record causes type conflicts with specific action interfaces.
  * The constraint is enforced structurally when actions are used.
  */
-// deno-lint-ignore ban-types
 export type ActionsRecord = object;
 
 // =============================================================================
@@ -227,7 +226,6 @@ export interface PlatformDefinition<
  * Type-erased platform definition for schema collection.
  * Used when you need to work with platforms without knowing their specific types.
  */
-// deno-lint-ignore no-explicit-any
 export type AnyPlatform = PlatformDefinition<
   Scope,
   string,

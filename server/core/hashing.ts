@@ -2,7 +2,6 @@
 // Deterministic ID generation using collision-resistant hashing.
 // Canonical IDs are stable across platforms and restarts.
 
-import { encodeBase64Url } from "@std/encoding/base64url";
 import type { Scope } from "./branded.ts";
 
 // Core Hash Function
@@ -17,11 +16,7 @@ import type { Scope } from "./branded.ts";
 export const hash = async (...parts: string[]): Promise<string> => {
   const data = new TextEncoder().encode(parts.join("\0"));
   const digest = await crypto.subtle.digest("SHA-256", data);
-  const bytes = new Uint8Array(digest);
-
-  const base64 = encodeBase64Url(bytes).replace(/=/g, "");
-
-  return base64.slice(0, 22);
+  return Buffer.from(digest).toString("base64url").slice(0, 22);
 };
 
 // Canonical Message ID

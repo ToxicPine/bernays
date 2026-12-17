@@ -1,7 +1,7 @@
 // src/events/metadata.ts
 // Correlation metadata for event sourcing
 
-import { z } from "@zod/zod";
+import { z } from "zod";
 import { StorableEventSchema } from "$/store/mod.ts";
 import { CausationId, CorrelationId, IntentId } from "$/core/branded.ts";
 

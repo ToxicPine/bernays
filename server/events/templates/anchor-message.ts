@@ -1,7 +1,7 @@
 // events/templates/anchor-message.ts
 // Template for anchor (root) message events
 
-import { z } from "@zod/zod";
+import { z } from "zod";
 import {
   CanonicalId,
   CorrelationId,

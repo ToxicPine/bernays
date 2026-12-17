@@ -1,7 +1,7 @@
 // events/templates/message.ts
 // Template for reply message events
 
-import { z } from "@zod/zod";
+import { z } from "zod";
 import {
   CanonicalId,
   CorrelationId,

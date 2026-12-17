@@ -1,7 +1,7 @@
 // intents/templates/sync.ts
 // Template for sync conversations intents
 
-import { z } from "@zod/zod";
+import { z } from "zod";
 
 /**
  * Base schema for sync conversations intents.

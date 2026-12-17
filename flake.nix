@@ -2,6 +2,11 @@
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs/nixos-25.11";
     nixpkgs-unstable.url = "github:nixos/nixpkgs/nixpkgs-unstable";
+    bun2nix = {
+      url = "github:nix-community/bun2nix";
+      inputs.nixpkgs.follows = "nixpkgs-unstable";
+      inputs.flake-parts.follows = "flake-parts";
+    };
     flake-parts.url = "github:hercules-ci/flake-parts";
   };
 
@@ -20,17 +25,28 @@
             config.allowUnfree = true;
           };
 
+          bun2nix = inputs'.bun2nix.packages.default;
           playwrightModule = import ./flake-parts/playwright.nix;
 
         in
         {
+          checks.typecheck = unstablePkgs.stdenvNoCC.mkDerivation {
+            name = "bernays-typecheck";
+            src = ./.;
+            nativeBuildInputs = [ bun2nix.hook ];
+            bunDeps = bun2nix.fetchBunDeps { bunNix = ./bun.nix; };
+            dontRunLifecycleScripts = true;
+            buildPhase = "bun run --bun check";
+            installPhase = "touch $out";
+          };
+
           devShells.default = pkgs.mkShell ((playwrightModule { inherit pkgs; }) {
             nativeBuildInputs = [
               pkgs.just
               pkgs.flyctl
               pkgs.nodejs
               pkgs.esbuild
-              pkgs.deno
+              unstablePkgs.bun
               pkgs.csvlens
               pkgs.jq
               pkgs.deterministic-zip

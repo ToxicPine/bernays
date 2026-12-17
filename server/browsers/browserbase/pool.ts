@@ -1,7 +1,7 @@
 // src/browsers/browserbase/pool.ts
 // Browserbase pool implementation - returns CDP URLs
 
-import { Effect } from "effect";
+import { Effect, Schedule } from "effect";
 import Browserbase from "@browserbasehq/sdk";
 import type { BrowserConfigId as BrowserConfigIdType } from "$/core/branded.ts";
 import type { ConfigStoreService } from "$/store/config-store.ts";
@@ -11,7 +11,6 @@ import {
   type BrowserPoolService,
   type CdpSession,
 } from "../mod.ts";
-import { retry, type RetryOptions } from "@std/async";
 
 // Internal Types
 
@@ -95,33 +94,27 @@ export const createBrowserbasePool = (
   const stop = (
     configId: BrowserConfigIdType,
   ): Effect.Effect<void, BrowserError> =>
-    Effect.tryPromise({
-      try: async () => {
-        const instance = instances.get(configId);
-        if (!instance) return;
+    Effect.gen(function* () {
+      const instance = instances.get(configId);
+      if (!instance) return;
 
-        const retryOptions: RetryOptions = {
-          maxAttempts: 3,
-          minTimeout: 1000,
-          multiplier: 5,
-        };
+      const client = getClient();
+      yield* Effect.tryPromise({
+        try: () => client.sessions.update(instance.sessionId, {
+          projectId: instance.projectId,
+          status: "REQUEST_RELEASE",
+        }),
+        catch: (err) =>
+          browserError(
+            "StopFailed",
+            err instanceof Error ? err.message : String(err),
+            err,
+          ),
+      }).pipe(
+        Effect.retry({ times: 2, schedule: Schedule.exponential("1 second", 5) }),
+      );
 
-        const client = getClient();
-        await retry(async () => {
-          await client.sessions.update(instance.sessionId, {
-            projectId: instance.projectId,
-            status: "REQUEST_RELEASE",
-          });
-        }, retryOptions);
-
-        instances.delete(configId);
-      },
-      catch: (err) =>
-        browserError(
-          "StopFailed",
-          err instanceof Error ? err.message : String(err),
-          err,
-        ),
+      instances.delete(configId);
     });
 
   const isRunning = (

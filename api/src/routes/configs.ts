@@ -4,14 +4,14 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { Effect, Option } from "effect";
 import { BrowserConfigId } from "@bernays/server/core";
-import type { ServerContext } from "$/context.ts";
+import type { ServerContext } from "../context.ts";
 import {
   BrowserConfigBodySchema,
   ConfigListResponseSchema,
   ConfigResponseSchema,
   ErrorSchema,
   OkSchema,
-} from "$/schemas.ts";
+} from "../schemas.ts";
 
 // =============================================================================
 // Route Definitions

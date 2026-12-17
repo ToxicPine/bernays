@@ -4,15 +4,15 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { Effect, Either } from "effect";
 import { Scope as makeScope } from "@bernays/server/core";
-import type { ServerContext } from "$/context.ts";
-import { submitEvent } from "$/bus.ts";
+import type { ServerContext } from "../context.ts";
+import { submitEvent } from "../bus.ts";
 import {
   BatchSubmitResponseSchema,
   ErrorSchema,
   EventPayloadSchema,
   EventsListResponseSchema,
   SubmitEventResponseSchema,
-} from "$/schemas.ts";
+} from "../schemas.ts";
 
 // =============================================================================
 // Route Definitions

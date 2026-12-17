@@ -1,7 +1,7 @@
 // src/views/browser.ts
 // Base browser view types for platform-specific extension
 
-import { z } from "@zod/zod";
+import { z } from "zod";
 import {
   BrowserConfigId,
   type BrowserConfigId as BrowserConfigIdType,

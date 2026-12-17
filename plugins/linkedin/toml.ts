@@ -1,5 +1,4 @@
-import { parse as parseToml } from "@std/toml";
-import { z } from "@zod/zod";
+import { z } from "zod";
 import { Effect } from "effect";
 import { BrowserConfigId, ParticipantIdFromString } from "@bernays/server/core";
 import type { LinkedInAccount, LinkedInAccountStoreService } from "./account.ts";
@@ -73,8 +72,8 @@ export const loadLinkedInAccountsFromToml = async (
   path: string,
   store?: LinkedInAccountStoreService,
 ): Promise<LoadResult> => {
-  const text = await Deno.readTextFile(path);
-  const parsed = parseToml(text);
+  const text = await Bun.file(path).text();
+  const parsed = Bun.TOML.parse(text);
   const config = TomlConfigSchema.parse(parsed);
 
   const accounts: LinkedInAccount[] = [];
@@ -102,7 +101,7 @@ export const loadLinkedInAccountsFromToml = async (
 export const parseLinkedInAccountsToml = (
   tomlText: string,
 ): { accounts: readonly TomlAccount[] } => {
-  const parsed = parseToml(tomlText);
+  const parsed = Bun.TOML.parse(tomlText);
   return TomlConfigSchema.parse(parsed);
 };
 

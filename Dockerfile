@@ -1,20 +1,15 @@
-FROM denoland/deno:2.6.4
+FROM oven/bun:1.4.5
 
 WORKDIR /app
 
-# Copy workspace configuration
-COPY deno.json deno.lock ./
-
-# Copy all workspace members
+COPY package.json bun.lock tsconfig.json ./
 COPY server ./server
 COPY plugins ./plugins
 COPY agents ./agents
 COPY api ./api
-COPY tests ./tests
+COPY brief ./brief
+COPY tests/package.json ./tests/
 
-# Cache dependencies
-RUN deno cache agents/src/main.ts
-RUN deno cache api/src/main.ts
+RUN bun install --frozen-lockfile --production --ignore-scripts
 
-# Default command (can be overridden by process groups)
-CMD ["deno", "run", "--allow-all", "api/src/main.ts"]
+CMD ["bun", "api/src/main.ts"]

@@ -1,7 +1,7 @@
 // plugins/linkedin/schemas.ts
 // LinkedIn platform event schemas — the complete event catalog per LINKEDIN_TESTING.md
 
-import { z } from "@zod/zod";
+import { z } from "zod";
 import {
   BrowserConfigId,
   CanonicalId,

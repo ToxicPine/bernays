@@ -10,7 +10,7 @@
 //   BriefingMessageSent (either agent, repeated)
 //   BriefingEnded (either agent)
 
-import { z } from "@zod/zod";
+import { z } from "zod";
 import { CorrelationMetadataSchema } from "./metadata.ts";
 import { AgentId, BriefingId } from "$/core/branded.ts";
 import { BRIEFING_SCOPE } from "$/core/scope.ts";

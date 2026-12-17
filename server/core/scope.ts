@@ -3,7 +3,7 @@
 
 import { Scope } from "./branded.ts";
 
-import { z } from "@zod/zod";
+import { z } from "zod";
 
 export const CORE_SCOPE = Scope("core");
 

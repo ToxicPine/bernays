@@ -4,11 +4,11 @@
 import { OpenAPIHono } from "@hono/zod-openapi";
 import { logger } from "hono/logger";
 import { cors } from "hono/cors";
-import type { ServerContext } from "$/context.ts";
-import { eventsRoutes } from "$/routes/events.ts";
-import { viewsRoutes } from "$/routes/views.ts";
-import { configsRoutes } from "$/routes/configs.ts";
-import { briefingsRoutes } from "$/routes/briefings.ts";
+import type { ServerContext } from "./context.ts";
+import { eventsRoutes } from "./routes/events.ts";
+import { viewsRoutes } from "./routes/views.ts";
+import { configsRoutes } from "./routes/configs.ts";
+import { briefingsRoutes } from "./routes/briefings.ts";
 
 // =============================================================================
 // App Factory

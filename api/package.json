@@ -1,0 +1,19 @@
+{
+  "name": "@bernays/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": "./src/server.ts",
+  "scripts": {
+    "dev": "bun src/main.ts",
+    "start": "bun src/main.ts"
+  },
+  "dependencies": {
+    "@bernays/plugins": "workspace:*",
+    "@bernays/server": "workspace:*",
+    "@hono/zod-openapi": "catalog:",
+    "effect": "catalog:",
+    "hono": "catalog:",
+    "zod": "catalog:"
+  }
+}

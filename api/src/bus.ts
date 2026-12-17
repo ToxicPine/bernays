@@ -4,7 +4,7 @@
 import { Effect } from "effect";
 import { type Scope, Scope as makeScope } from "@bernays/server/core";
 import type { StorableEvent } from "@bernays/server/store";
-import type { ServerContext } from "$/context.ts";
+import type { ServerContext } from "./context.ts";
 
 // =============================================================================
 // Types
