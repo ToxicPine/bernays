@@ -141,6 +141,7 @@ export interface PlatformBehavior<
   readonly materializeInbox: (
     state: TPluginState,
     participantId: ParticipantId<TIdentity>,
+    since?: string,
   ) => TInbox;
 
   /**
@@ -151,6 +152,7 @@ export interface PlatformBehavior<
     state: TPluginState,
     viewerId: ParticipantId<TIdentity>,
     threadId: ThreadId,
+    since?: string,
   ) => TThread | undefined;
 
   /**

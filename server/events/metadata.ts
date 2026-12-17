@@ -3,7 +3,7 @@
 
 import { z } from "zod";
 import { StorableEventSchema } from "$/store/mod.ts";
-import { CausationId, CorrelationId, IntentId } from "$/core/branded.ts";
+import { CausationId, CorrelationId, IntentId, participantIdSchema } from "$/core/branded.ts";
 
 /**
  * Extended event schema with correlation/causation for tracing.
@@ -23,3 +23,8 @@ export const CorrelationMetadataSchema = StorableEventSchema.extend({
 });
 
 export type CorrelationMetadata = z.infer<typeof CorrelationMetadataSchema>;
+
+/** Fields for facts relative to one account, independent of who submitted them. */
+export const accountFields = <S extends string>(identity: S) => ({
+  accountId: participantIdSchema(identity),
+});

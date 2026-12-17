@@ -1,37 +1,17 @@
-// plugins/linkedindojo/behavior.ts
-// LinkedIn Dojo behavior — reuses LinkedIn types, pure derivation only
-
-import {
-  type BrowserConfigId,
-  type ParticipantId as ParticipantIdType,
-  ParticipantIdFromString,
-  type ThreadId,
-} from "@bernays/server/core";
-import {
-  applyGraphEvent,
-  calculateUnreadCount,
-  emptyGraphState,
-  type GraphMessage,
-  graphNodesToMessages,
-  type GraphState,
-  materializeThreadGraphs,
-  type ThreadGraph,
-} from "@bernays/server/views";
+// The Dojo uses the same conversations and viewer rules as LinkedIn, in its own scope.
+import type { BrowserConfigId } from "@bernays/server/core";
+import { linkedInBehavior } from "../linkedin/behavior.ts";
+import { emptyAccountState, type LinkedInPluginState } from "../linkedin/state.ts";
 import type { PlatformBehavior } from "@bernays/server/platforms";
 import { makeInjectorTag } from "@bernays/server/projections";
 
 import type { LinkedInAnchor } from "../linkedin/schemas.ts";
 import type {
   LinkedInInbox,
-  LinkedInIndexMeta,
   LinkedInThread,
 } from "../linkedin/views.ts";
 import type { LinkedInAccount } from "../linkedin/account.ts";
-import type { LinkedInBrowser } from "../linkedin/browser.ts";
-import type {
-  LinkedInAuthStatus,
-  LinkedInChallengeType,
-} from "../linkedin/browser.ts";
+import type { LinkedInBrowser, LinkedInChallengeType } from "../linkedin/browser.ts";
 import type { LinkedInContact } from "../linkedin/contact.ts";
 
 import {
@@ -43,66 +23,11 @@ import {
 const LINKEDIN_IDENTITY = "linkedin" as const;
 type LinkedInIdentity = typeof LINKEDIN_IDENTITY;
 
-// =============================================================================
-// Plugin State
-// =============================================================================
-
-export interface LinkedInDojoPluginState {
-  readonly accounts: Map<ParticipantIdType<LinkedInIdentity>, DojoAccountState>;
-}
-
-interface DojoAccountState {
-  graph: GraphState;
-  browserStatus: Map<string, {
-    authStatus: LinkedInAuthStatus;
-    challengeType?: LinkedInChallengeType;
-    restrictions: Map<string, string>;
-  }>;
-  contacts: Map<string, {
-    lastInteraction?: string;
-    hasReplied?: boolean;
-    lastReplyAt?: string;
-  }>;
-}
-
-// =============================================================================
-// Injector Tag
-// =============================================================================
+export type LinkedInDojoPluginState = LinkedInPluginState;
 
 export const LinkedInDojoInjector = makeInjectorTag<LinkedInDojoEvent>(
   "LinkedInDojoInjector",
 );
-
-// =============================================================================
-// Helpers
-// =============================================================================
-
-const toLinkedInThread = (
-  graph: ThreadGraph<LinkedInDojoScope, GraphMessage, LinkedInAnchor>,
-  participantId: ParticipantIdType<LinkedInIdentity>,
-): LinkedInThread => {
-  const messages = graphNodesToMessages(graph.nodes).map((m) => ({
-    id: m.canonicalId,
-    senderId: ParticipantIdFromString<LinkedInIdentity>(m.senderId),
-    content: m.content,
-    timestamp: m.timestamp,
-  }));
-  const unreadCount = calculateUnreadCount(messages, participantId);
-
-  return {
-    threadId: graph.id,
-    messages,
-    participants: graph.anchor.participants.map((id) => ({ id })),
-    anchor: graph.anchor,
-    unreadCount,
-    isSponsored: false,
-    lastActivity: graph.lastActivity,
-  };
-};
-
-// =============================================================================
-// Behavior
-// =============================================================================
 
 export const linkedInDojoBehavior: PlatformBehavior<
   LinkedInDojoScope,
@@ -119,20 +44,18 @@ export const linkedInDojoBehavior: PlatformBehavior<
   scope: LINKEDIN_DOJO_SCOPE,
   identity: LINKEDIN_IDENTITY,
 
-  emptyState: (): LinkedInDojoPluginState => ({
-    accounts: new Map(),
-  }),
+  emptyState: linkedInBehavior.emptyState,
+  materializeInbox: linkedInBehavior.materializeInbox,
+  materializeThread: linkedInBehavior.materializeThread,
+  materializeContact: linkedInBehavior.materializeContact,
 
-  applyEvent: (
-    platform: LinkedInDojoPluginState,
-    event: LinkedInDojoEvent,
-  ): void => {
+  applyEvent: (platform, event) => {
+    if ("threadId" in event) return linkedInBehavior.applyEvent(platform, event);
     let state = platform.accounts.get(event.accountId);
     if (!state) {
-      state = { graph: emptyGraphState(), browserStatus: new Map(), contacts: new Map() };
+      state = emptyAccountState();
       platform.accounts.set(event.accountId, state);
     }
-    applyGraphEvent(state.graph, event);
 
     switch (event.type) {
       case "AuthObserved": {
@@ -147,50 +70,6 @@ export const linkedInDojoBehavior: PlatformBehavior<
           bs.challengeType = event.challengeType as LinkedInChallengeType;
         } else {
           bs.challengeType = undefined;
-        }
-        break;
-      }
-
-      case "AnchorMessageObserved": {
-        for (const pid of event.anchor.participants) {
-          const existing = state.contacts.get(pid);
-          if (
-            !existing?.lastInteraction ||
-            event.timestamp > existing.lastInteraction
-          ) {
-            state.contacts.set(pid, {
-              ...existing,
-              lastInteraction: event.timestamp,
-            });
-          }
-        }
-        break;
-      }
-
-      case "MessageObserved": {
-        const senderId = String(event.senderId);
-        const existing = state.contacts.get(senderId);
-        state.contacts.set(senderId, {
-          ...existing,
-          lastInteraction: event.timestamp,
-          hasReplied: true,
-          lastReplyAt: event.timestamp,
-        });
-        break;
-      }
-
-      case "MessageSent": {
-        if (event.senderId) {
-          const existing = state.contacts.get(event.senderId);
-          if (
-            !existing?.lastInteraction ||
-            event.timestamp > existing.lastInteraction
-          ) {
-            state.contacts.set(event.senderId, {
-              ...existing,
-              lastInteraction: event.timestamp,
-            });
-          }
         }
         break;
       }
@@ -216,57 +95,6 @@ export const linkedInDojoBehavior: PlatformBehavior<
         break;
       }
     }
-  },
-
-  materializeInbox: (
-    platform: LinkedInDojoPluginState,
-    participantId: ParticipantIdType<LinkedInIdentity>,
-  ): LinkedInInbox => {
-    const threads = materializeThreadGraphs<
-      LinkedInDojoScope,
-      GraphMessage,
-      LinkedInAnchor
-    >(LINKEDIN_DOJO_SCOPE, platform.accounts.get(participantId)?.graph ?? emptyGraphState());
-
-    const byThreadId: Record<string, LinkedInIndexMeta> = {};
-    for (const thread of threads.values()) {
-      const messages = graphNodesToMessages(thread.nodes).map((m) => ({
-        id: m.canonicalId,
-        senderId: ParticipantIdFromString<LinkedInIdentity>(m.senderId),
-        content: m.content,
-        timestamp: m.timestamp,
-      }));
-      const unreadCount = calculateUnreadCount(messages, participantId);
-      byThreadId[thread.id] = {
-        lastActivity: thread.lastActivity,
-        unreadCount,
-        isSponsored: false,
-      };
-    }
-
-    return {
-      byThreadId,
-      pendingInvitations: 0,
-      weeklyInvitesRemaining: 100,
-    };
-  },
-
-  materializeThread: (
-    platform: LinkedInDojoPluginState,
-    viewerId: ParticipantIdType<LinkedInIdentity>,
-    threadId: ThreadId,
-  ): LinkedInThread | undefined => {
-    const state = platform.accounts.get(viewerId);
-    if (!state) return undefined;
-    const threads = materializeThreadGraphs<
-      LinkedInDojoScope,
-      GraphMessage,
-      LinkedInAnchor
-    >(LINKEDIN_DOJO_SCOPE, state.graph);
-    const thread = threads.get(threadId);
-    if (!thread) return undefined;
-
-    return toLinkedInThread(thread, viewerId);
   },
 
   materializeBrowsers: (
@@ -321,21 +149,5 @@ export const linkedInDojoBehavior: PlatformBehavior<
           return { ...base, authStatus: "unknown" as const };
       }
     });
-  },
-
-  materializeContact: (
-    platform: LinkedInDojoPluginState,
-    viewerId: ParticipantIdType<LinkedInIdentity>,
-    participantId: ParticipantIdType<LinkedInIdentity>,
-  ): LinkedInContact | undefined => {
-    const contact = platform.accounts.get(viewerId)?.contacts.get(participantId);
-    if (!contact) return undefined;
-
-    return {
-      id: participantId,
-      lastInteraction: contact.lastInteraction,
-      hasReplied: contact.hasReplied,
-      lastReplyAt: contact.lastReplyAt,
-    };
   },
 };

@@ -91,8 +91,8 @@ export const submitEvent = (
     const event = parseResult.data;
 
     const accounts = ctx.accountStores.get(scope);
-    if (accounts && (
-      !("accountId" in event) || typeof event.accountId !== "string" ||
+    if (accounts && "accountId" in event && (
+      typeof event.accountId !== "string" ||
       Option.isNone(yield* accounts.get(event.accountId))
     )) {
       return yield* Effect.fail(

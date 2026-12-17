@@ -47,7 +47,7 @@ const rawBase = (overrides: Record<string, unknown> = {}) => ({
 
 /** Parse a raw event object through LinkedInEventSchema */
 const parse = (raw: Record<string, unknown>): LinkedInEvent =>
-  LinkedInEventSchema.parse({ ...raw, accountId: SELF_ID });
+  LinkedInEventSchema.parse({ accountId: SELF_ID, ...raw });
 
 /** Create a test account (needs branded types for the account shape) */
 const testAccount: LinkedInAccount = {
@@ -87,7 +87,6 @@ test("behavior: AuthObserved sets browser auth status", () => {
     ...rawBase(),
     type: "AuthObserved",
     configId: CONFIG_ID,
-    participantId: SELF_ID,
     status: "authenticated",
   });
 
@@ -103,7 +102,6 @@ test("behavior: AuthObserved with challenged status sets challengeType", () => {
     ...rawBase(),
     type: "AuthObserved",
     configId: CONFIG_ID,
-    participantId: SELF_ID,
     status: "challenged",
     challengeType: "phone",
   });
@@ -120,7 +118,6 @@ test("behavior: AuthObserved clears challengeType when not challenged", () => {
     ...rawBase(),
     type: "AuthObserved",
     configId: CONFIG_ID,
-    participantId: SELF_ID,
     status: "challenged",
     challengeType: "captcha",
   });
@@ -129,7 +126,6 @@ test("behavior: AuthObserved clears challengeType when not challenged", () => {
     ...rawBase(),
     type: "AuthObserved",
     configId: CONFIG_ID,
-    participantId: SELF_ID,
     status: "authenticated",
   });
 
@@ -158,17 +154,17 @@ test("behavior: AnchorMessageObserved creates thread and tracks contacts", () =>
     },
   });
 
-  const state = foldAccount([event]);
+  const state = foldEvents([event]);
 
   // Contact tracking — participants stored under branded ParticipantId keys
-  const selfContact = state.contacts.get(
-    ParticipantId("linkedin", "self-user"),
+  const selfContact = linkedInBehavior.materializeContact(
+    state, testAccount.id, ParticipantId("linkedin", "self-user"),
   );
   assert(selfContact != null);
   assert.deepEqual(selfContact.connectionDegree, "1st");
 
-  const otherContact = state.contacts.get(
-    ParticipantId("linkedin", "other-user"),
+  const otherContact = linkedInBehavior.materializeContact(
+    state, testAccount.id, ParticipantId("linkedin", "other-user"),
   );
   assert(otherContact != null);
   assert.deepEqual(otherContact.connectionDegree, "1st");
@@ -199,10 +195,10 @@ test("behavior: MessageObserved tracks reply directionality", () => {
     content: "Hi back!",
   });
 
-  const state = foldAccount([anchor, reply]);
+  const state = foldEvents([anchor, reply]);
 
-  const otherContact = state.contacts.get(
-    ParticipantId("linkedin", "other-user"),
+  const otherContact = linkedInBehavior.materializeContact(
+    state, testAccount.id, ParticipantId("linkedin", "other-user"),
   );
   assert(otherContact != null);
   assert.deepEqual(otherContact.hasReplied, true);
@@ -465,7 +461,6 @@ test("behavior: materializeBrowsers shows restrictions", () => {
     ...rawBase(),
     type: "AuthObserved",
     configId: CONFIG_ID,
-    participantId: SELF_ID,
     status: "authenticated",
   });
 
@@ -500,7 +495,6 @@ test("behavior: materializeBrowsers returns authenticated with profileViewingMod
     ...rawBase(),
     type: "AuthObserved",
     configId: CONFIG_ID,
-    participantId: SELF_ID,
     status: "authenticated",
   });
 
@@ -524,7 +518,6 @@ test("behavior: materializeBrowsers returns challenged with challengeType", () =
     ...rawBase(),
     type: "AuthObserved",
     configId: CONFIG_ID,
-    participantId: SELF_ID,
     status: "challenged",
     challengeType: "email",
   });
@@ -570,8 +563,10 @@ test("behavior: ProfileViewed tracks contact with profileUrl", () => {
     viewerPrivacySetting: "full",
   });
 
-  const state = foldAccount([event]);
-  const contact = state.contacts.get(ParticipantId("linkedin", "target-1"));
+  const state = foldEvents([event]);
+  const contact = linkedInBehavior.materializeContact(
+    state, testAccount.id, ParticipantId("linkedin", "target-1"),
+  );
   assert(contact != null);
   assert.deepEqual(contact.profileUrl, "https://linkedin.com/in/target");
   assert(contact.lastInteraction != null);
@@ -587,9 +582,11 @@ test("behavior: materializeContact returns contact with all fields", () => {
     viewerPrivacySetting: "full",
   });
 
-  const state = foldAccount([event]);
+  const state = foldEvents([event]);
 
-  const contact = state.contacts.get(ParticipantId("linkedin", "target-1"));
+  const contact = linkedInBehavior.materializeContact(
+    state, testAccount.id, ParticipantId("linkedin", "target-1"),
+  );
   assert(contact != null);
   assert.deepEqual(contact.profileUrl, "https://linkedin.com/in/target");
 });
@@ -603,7 +600,6 @@ test("behavior: ConversationsSynced updates lastSyncedAt", () => {
   const event = parse({
     ...rawBase(),
     type: "ConversationsSynced",
-    participantId: SELF_ID,
     threadCount: 5,
     syncedAt,
   });
@@ -768,7 +764,6 @@ test("behavior: full flow produces correct inbox", () => {
       ...rawBase({ timestamp: recentTs(5) }),
       type: "AuthObserved",
       configId: CONFIG_ID,
-      participantId: SELF_ID,
       status: "authenticated",
     }),
     // Thread 1: 2 messages
@@ -810,7 +805,6 @@ test("behavior: full flow produces correct inbox", () => {
     parse({
       ...rawBase({ timestamp: syncTs }),
       type: "ConversationsSynced",
-      participantId: SELF_ID,
       threadCount: 2,
       syncedAt: syncTs,
     }),

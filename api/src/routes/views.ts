@@ -218,7 +218,7 @@ export const viewsRoutes = (ctx: ServerContext) => {
     return { def, projection, accountStore };
   };
 
-  const loadView = async (platform: string, id: string, since?: string) => {
+  const loadView = async (platform: string, id: string) => {
     const resolved = resolvePlatform(platform);
     if (!resolved?.projection || !resolved.accountStore) return;
     const account = await Effect.runPromise(
@@ -227,7 +227,7 @@ export const viewsRoutes = (ctx: ServerContext) => {
     if (Option.isNone(account)) return;
     const { behavior } = resolved.def;
     const state = behavior.emptyState();
-    const events = await Effect.runPromise(resolved.projection.query(since));
+    const events = await Effect.runPromise(resolved.projection.query());
     for (const event of events) behavior.applyEvent(state, event);
     return { behavior, state, account: account.value };
   };
@@ -270,10 +270,10 @@ export const viewsRoutes = (ctx: ServerContext) => {
   app.openapi(getInboxRoute, async (c) => {
     const { platform, id } = c.req.valid("param");
     const { since } = c.req.valid("query");
-    const view = await loadView(platform, id, since);
+    const view = await loadView(platform, id);
     if (!view) return c.json({ error: "Account Not Found" }, 404);
     const { behavior, state, account } = view;
-    const inbox = behavior.materializeInbox(state, account.id);
+    const inbox = behavior.materializeInbox(state, account.id, since);
     return c.json(
       InboxResponseSchema.parse({ inbox }),
       200,
@@ -284,10 +284,10 @@ export const viewsRoutes = (ctx: ServerContext) => {
   app.openapi(getThreadRoute, async (c) => {
     const { platform, id, threadId: rawThreadId } = c.req.valid("param");
     const { since } = c.req.valid("query");
-    const view = await loadView(platform, id, since);
+    const view = await loadView(platform, id);
     if (!view) return c.json({ error: "Account Not Found" }, 404);
     const { behavior, state, account } = view;
-    const thread = behavior.materializeThread(state, account.id, ThreadId(rawThreadId));
+    const thread = behavior.materializeThread(state, account.id, ThreadId(rawThreadId), since);
     if (!thread) {
       return c.json({ error: "Thread Not Found" }, 404);
     }

@@ -6,11 +6,10 @@ import { z } from "zod";
 import {
   BrowserConfigId,
   CanonicalId,
-  participantIdSchema,
   Scope,
   ThreadId,
 } from "@bernays/server/core";
-import { CorrelationMetadataSchema } from "@bernays/server/events";
+import { accountFields, CorrelationMetadataSchema } from "@bernays/server/events";
 import {
   AnchorMessageObservedBase,
   MessageObservedBase,
@@ -32,9 +31,6 @@ const linkedInDojoScopeSchema = z.literal("linkedindojo").transform(() =>
   LINKEDIN_DOJO_SCOPE
 );
 
-// Identity — dojo uses LinkedIn identity namespace
-const linkedInParticipantIdSchema = participantIdSchema("linkedin");
-
 // =============================================================================
 // Event Schemas (subset of LinkedIn events, different scope)
 // =============================================================================
@@ -42,7 +38,6 @@ const linkedInParticipantIdSchema = participantIdSchema("linkedin");
 export const LinkedInDojoAuthObservedSchema = CorrelationMetadataSchema.extend({
   scope: linkedInDojoScopeSchema,
   type: z.literal("AuthObserved"),
-  participantId: linkedInParticipantIdSchema,
   configId: z.string().transform(BrowserConfigId),
   status: z.enum(["authenticated", "expired", "challenged", "unknown"]),
   challengeType: z.string().optional(),
@@ -79,7 +74,6 @@ export const LinkedInDojoMessageSentSchema = CorrelationMetadataSchema.extend({
   type: z.literal("MessageSent"),
   threadId: z.string().transform(ThreadId),
   canonicalId: z.string().transform(CanonicalId),
-  senderId: linkedInParticipantIdSchema,
   content: z.string(),
 });
 
@@ -116,13 +110,24 @@ export type LinkedInDojoRestrictionCleared = z.infer<
 // Event Union
 // =============================================================================
 
+/** Membership can change even when there are no new messages. */
+export const LinkedInDojoConversationParticipantsObservedSchema = CorrelationMetadataSchema.extend({
+  scope: linkedInDojoScopeSchema,
+  type: z.literal("ConversationParticipantsObserved"),
+  threadId: z.string().transform(ThreadId),
+  participants: LinkedInAnchorSchema.shape.participants,
+});
+
+const account = accountFields("linkedin");
+
 export const LinkedInDojoEventSchema = z.discriminatedUnion("type", [
-  LinkedInDojoAuthObservedSchema,
+  LinkedInDojoAuthObservedSchema.extend(account),
+  LinkedInDojoConversationParticipantsObservedSchema,
   LinkedInDojoAnchorMessageObservedSchema,
   LinkedInDojoMessageObservedSchema,
-  LinkedInDojoMessageSentSchema,
-  LinkedInDojoRestrictionObservedSchema,
-  LinkedInDojoRestrictionClearedSchema,
-]).and(z.object({ accountId: linkedInParticipantIdSchema }));
+  LinkedInDojoMessageSentSchema.extend(account),
+  LinkedInDojoRestrictionObservedSchema.extend(account),
+  LinkedInDojoRestrictionClearedSchema.extend(account),
+]);
 
 export type LinkedInDojoEvent = z.infer<typeof LinkedInDojoEventSchema>;
