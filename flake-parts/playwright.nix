@@ -1,7 +1,7 @@
 { pkgs }: config: let
   browsers = (builtins.fromJSON (builtins.readFile "${pkgs.playwright-driver}/browsers.json")).browsers;
   chromium-rev = (builtins.head (builtins.filter (x: x.name == "chromium") browsers)).revision;
-  browserStateDir = "$HOME/.cache/social-automation/browser-state";
+  chromeDir = if pkgs.stdenv.isDarwin then "chrome-mac" else "chrome-linux";
 in config // {
   buildInputs = (config.buildInputs or []) ++ [
     pkgs.playwright
@@ -12,10 +12,9 @@ in config // {
     export PLAYWRIGHT_BROWSERS_PATH=${pkgs.playwright-driver.browsers}
     # Use headless_shell binary instead of full chromium - the regular chromium
     # crashes in headless mode on NixOS with crashpad "read out of range" errors.
-    export PLAYWRIGHT_LAUNCH_OPTIONS_EXECUTABLE_PATH=${pkgs.playwright-driver.browsers}/chromium_headless_shell-${chromium-rev}/chrome-linux/headless_shell
+    export PLAYWRIGHT_LAUNCH_OPTIONS_EXECUTABLE_PATH="''${PLAYWRIGHT_BROWSERS_PATH}/chromium_headless_shell-${chromium-rev}/${chromeDir}/headless_shell"
 
-    export BROWSER_STATE_DIR=${browserStateDir}
-
-    mkdir -p "${browserStateDir}"
+    export BROWSER_STATE_DIR="''${HOME}/.cache/social-automation/browser-state"
+    mkdir -p "''${BROWSER_STATE_DIR}"
   '';
 }

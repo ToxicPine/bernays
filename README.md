@@ -47,7 +47,7 @@ However, there are a few caveats:
 ## Installation
 
 ```bash
-sh <(curl --proto '=https' --tlsv1.2 -L https://github.com/ToxicPine/bernays-installer/releases/latest/download/installer.sh) --daemon
+curl --proto '=https' --tlsv1.2 -fsSL https://github.com/ToxicPine/bernays-installer/releases/latest/download/installer.sh | sh
 ```
 
 ## Usage
