@@ -66,7 +66,7 @@ export interface PlatformService<
  * 2. Subscribe: fork a background fiber that folds new events into the Ref
  * 3. Materialize: each service method reads from Ref + pure materialization
  *
- * Must be run within a Scope (Layer.scoped) so the background fiber is
+ * Must be run within a Scope (Layer.effect) so the background fiber is
  * interrupted when the layer is released.
  */
 export const makePlatformService = <
@@ -132,7 +132,8 @@ export const makePlatformService = <
           return s;
         })
       ),
-      Effect.forkScoped,
+      // Subscribe before the layer can publish its first event.
+      Effect.forkScoped({ startImmediately: true }),
     );
 
     // 3. Helper: get running browser config IDs
@@ -163,7 +164,7 @@ export const makePlatformService = <
 
       thread: (threadId) =>
         Effect.map(Ref.get(stateRef), (s) =>
-          Option.fromNullable(behavior.materializeThread(s, threadId))),
+          Option.fromNullishOr(behavior.materializeThread(s, threadId))),
 
       browsers: Effect.gen(function* () {
         const s = yield* Ref.get(stateRef);
@@ -173,7 +174,7 @@ export const makePlatformService = <
 
       contact: (participantId) =>
         Effect.map(Ref.get(stateRef), (s) =>
-          Option.fromNullable(
+          Option.fromNullishOr(
             behavior.materializeContact?.(s, participantId),
           )),
 

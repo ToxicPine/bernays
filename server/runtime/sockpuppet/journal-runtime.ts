@@ -81,7 +81,7 @@ const makeJournalService = (
         };
 
         yield* injector.append(entry).pipe(
-          Effect.catchAll((err) =>
+          Effect.catch((err) =>
             Effect.die(
               new Error(`Failed to record journal entry: ${err.message}`),
             )
@@ -92,7 +92,7 @@ const makeJournalService = (
     entries: (since?: string) =>
       Effect.gen(function* () {
         const events = yield* projection.query(since).pipe(
-          Effect.catchAll(() => Effect.succeed([] as readonly JournalEntry[])),
+          Effect.catch(() => Effect.succeed([] as readonly JournalEntry[])),
         );
 
         // No in-memory filter needed — scope is per-participant, so all

@@ -51,10 +51,10 @@ export interface ConfigStoreService {
   ) => Effect.Effect<boolean, ConfigStoreError>;
 }
 
-export class ConfigStore extends Context.Tag("ConfigStore")<
+export class ConfigStore extends Context.Service<
   ConfigStore,
   ConfigStoreService
->() {}
+>()("ConfigStore") {}
 
 // In-Memory Implementation
 

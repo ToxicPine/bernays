@@ -83,7 +83,7 @@ export interface EventStoreService {
   ) => Stream.Stream<readonly StorableEvent[], EventStoreError>;
 }
 
-export class EventStoreTag extends Context.Tag("EventStore")<
+export class EventStoreTag extends Context.Service<
   EventStoreTag,
   EventStoreService
->() {}
+>()("EventStore") {}

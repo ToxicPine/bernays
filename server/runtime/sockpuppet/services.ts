@@ -49,7 +49,7 @@ export interface JournalService {
 }
 
 /** Tag for the JournalService */
-export class Journal extends Context.Tag("sockpuppet/Journal")<
+export class Journal extends Context.Service<
   Journal,
   JournalService
->() {}
+>()("sockpuppet/Journal") {}

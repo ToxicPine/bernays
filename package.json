@@ -14,7 +14,7 @@
     "catalog": {
       "@browserbasehq/sdk": "2.6.0",
       "@hono/zod-openapi": "1.2.2",
-      "effect": "3.19.19",
+      "effect": "4.2.1",
       "hono": "4.12.2",
       "playwright": "1.56.1",
       "postgres": "3.4.8",

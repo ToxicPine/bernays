@@ -77,10 +77,10 @@ export type LinkedInService = PlatformService<
 // LinkedIn Platform Context Tag
 // =============================================================================
 
-export class LinkedInPlatform extends Context.Tag("linkedin/Platform")<
+export class LinkedInPlatform extends Context.Service<
   LinkedInPlatform,
   LinkedInService
->() {}
+>()("linkedin/Platform") {}
 
 // =============================================================================
 // Action Result Types
@@ -446,12 +446,12 @@ export const makeLinkedInActions = (
           canonicalId,
           content,
         })).pipe(
-          Effect.catchAll(() => Effect.void),
+          Effect.catch(() => Effect.void),
         );
 
         return { success: true as const };
       }).pipe(
-        Effect.catchAll((cause) =>
+        Effect.catch((cause) =>
           Effect.fail(
             executeError(
               SendMessageErrorCode,
@@ -501,12 +501,12 @@ export const makeLinkedInActions = (
           content,
           contextUrn: contextUrn ?? "",
         })).pipe(
-          Effect.catchAll(() => Effect.void),
+          Effect.catch(() => Effect.void),
         );
 
         return { sent: true as const };
       }).pipe(
-        Effect.catchAll((cause) =>
+        Effect.catch((cause) =>
           Effect.fail(
             executeError(
               MessageRequestErrorCode,
@@ -590,12 +590,12 @@ export const makeLinkedInActions = (
           note,
           invitationId,
         })).pipe(
-          Effect.catchAll(() => Effect.void),
+          Effect.catch(() => Effect.void),
         );
 
         return { sent: true as const, invitationId };
       }).pipe(
-        Effect.catchAll((cause) => {
+        Effect.catch((cause) => {
           const msg = errorMessage(cause, "");
           // Check if this is a restriction error
           if (msg.startsWith("RESTRICTION:")) {
@@ -658,12 +658,12 @@ export const makeLinkedInActions = (
           invitationId,
           targetUserId,
         })).pipe(
-          Effect.catchAll(() => Effect.void),
+          Effect.catch(() => Effect.void),
         );
 
         return { withdrawn: true as const };
       }).pipe(
-        Effect.catchAll((cause) =>
+        Effect.catch((cause) =>
           Effect.fail(
             executeError(
               ConnectionErrorCode,
@@ -743,12 +743,12 @@ export const makeLinkedInActions = (
           viewedAt,
           viewerPrivacySetting,
         })).pipe(
-          Effect.catchAll(() => Effect.void),
+          Effect.catch(() => Effect.void),
         );
 
         return { viewed: true as const, viewerPrivacySetting };
       }).pipe(
-        Effect.catchAll((cause) =>
+        Effect.catch((cause) =>
           Effect.fail(
             executeError(ProfileErrorCode, "Failed to view profile", cause),
           )
@@ -790,12 +790,12 @@ export const makeLinkedInActions = (
           type: "UserFollowed",
           targetUserId: targetId,
         })).pipe(
-          Effect.catchAll(() => Effect.void),
+          Effect.catch(() => Effect.void),
         );
 
         return { followed: true as const };
       }).pipe(
-        Effect.catchAll((cause) =>
+        Effect.catch((cause) =>
           Effect.fail(
             executeError(FollowErrorCode, "Failed to follow user", cause),
           )
@@ -885,7 +885,7 @@ export const makeLinkedInActions = (
             executeError(SignInErrorCode, `Sign in error: ${err}`),
         });
       }).pipe(
-        Effect.catchAll((cause) =>
+        Effect.catch((cause) =>
           Effect.fail(
             executeError(SignInErrorCode, "Failed to begin sign in", cause),
           )
@@ -934,7 +934,7 @@ export const makeLinkedInActions = (
           catch: (err) => executeError(TwoFactorErrorCode, `2FA error: ${err}`),
         });
       }).pipe(
-        Effect.catchAll((cause) =>
+        Effect.catch((cause) =>
           Effect.fail(
             executeError(
               TwoFactorErrorCode,

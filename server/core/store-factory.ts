@@ -54,7 +54,7 @@ export const createInMemoryStore = <T extends Identifiable>(
   const items = new Map<string, T>(initial.map((item) => [item.id, item]));
 
   return {
-    get: (id) => Effect.sync(() => Option.fromNullable(items.get(id))),
+    get: (id) => Effect.sync(() => Option.fromNullishOr(items.get(id))),
 
     list: () => Effect.sync(() => [...items.values()]),
 

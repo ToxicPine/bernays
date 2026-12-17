@@ -38,10 +38,10 @@ export interface BrowserPoolService {
   ) => Effect.Effect<CdpSession, BrowserError>;
 }
 
-export class BrowserPool extends Context.Tag("BrowserPool")<
+export class BrowserPool extends Context.Service<
   BrowserPool,
   BrowserPoolService
->() {}
+>()("BrowserPool") {}
 
 /**
  * Creates a Layer that provides BrowserPool from a BrowserPoolService.
