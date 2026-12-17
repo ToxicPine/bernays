@@ -1,13 +1,13 @@
 // packages/commandline/src/main.ts
 // Entry point
 
-import { Effect } from "effect";
+import { Effect, Layer } from "effect";
 import { config } from "./config.ts";
 import { tty } from "./logger.ts";
 import { initializeStores } from "./stores.ts";
 import { createBrowserLayer, runWithSockpuppet } from "./runtime.ts";
 import { Journal } from "@bernays/server/runtime";
-import { LinkedInPlatform } from "@bernays/plugins/linkedin";
+import { LinkedInPlatform, linkedInPlatform } from "@bernays/plugins/linkedin";
 
 export const sockpuppet = Effect.gen(function* () {
   const platform = yield* LinkedInPlatform;
@@ -32,11 +32,14 @@ async function main() {
   tty.info("BERNAYS\n");
 
   const { configStore, eventStoreLayer, account } = await initializeStores();
-  const browserLayer = createBrowserLayer(configStore);
 
   if (config.runSockpuppet) {
-    const program = runWithSockpuppet(sockpuppet, account, eventStoreLayer);
-    await Effect.runPromise(Effect.provide(program, browserLayer));
+    const deployment = Layer.merge(
+      linkedInPlatform.stateLayer,
+      createBrowserLayer(configStore),
+    ).pipe(Layer.provideMerge(eventStoreLayer));
+    const program = runWithSockpuppet(sockpuppet, account);
+    await Effect.runPromise(Effect.provide(program, deployment));
   }
 
   tty.info("Done!");

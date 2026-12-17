@@ -3,8 +3,7 @@
 //
 // Chain exercised:
 //   Local browser pool (CDP) → cookie injection → LinkedIn Voyager API →
-//   EventStoreInMemory (PubSub) → Injection → Projection (subscribe) →
-//   background fiber fold → Ref<PluginState> → materialize → Sockpuppet
+//   EventStoreInMemory → Projection → account views → Sockpuppet
 //
 // Requires:
 //   - .linkedin-cookies.json  (run: bun tests/scripts/linkedin-auth.ts)
@@ -16,7 +15,7 @@ import { test } from "bun:test";
 import { step } from "../lib/step.ts";
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
-import { Effect, Layer, Option } from "effect";
+import { Effect, Layer, ManagedRuntime, Option } from "effect";
 import {
   BrowserConfigId,
   ParticipantId,
@@ -34,10 +33,8 @@ import {
   LINKEDIN_SCOPE,
   type LinkedInAccount,
   LinkedInEventSchema,
-  LinkedInInjection,
   LinkedInPlatform,
   linkedInPlatform,
-  LinkedInProjection,
   makeLinkedInActions,
   makeLinkedInSync,
 } from "@bernays/plugins/linkedin";
@@ -101,30 +98,20 @@ test(
 
     // ── Layers ─────────────────────────────────────────────────────
 
-    const linkedInActions = makeLinkedInActions(pool, linkedInAccount);
-
-    const baseLayers = BrowserPoolLive(pool).pipe(
-      Layer.provideMerge(EventStoreInMemory),
-    );
-
-    // Layer without sync — for verifying wiring before any observation
-    const bareLayer = makePlatformLayer(
-      LinkedInPlatform,
-      LinkedInInjection,
-      LinkedInProjection,
-      { platform: linkedInPlatform, account: linkedInAccount, actions: linkedInActions },
-    );
-
-    // Layer with sync — the sync fiber is forked internally by makePlatformLayer
-    const syncLayer = makePlatformLayer(
-      LinkedInPlatform,
-      LinkedInInjection,
-      LinkedInProjection,
-      { platform: linkedInPlatform, account: linkedInAccount, actions: linkedInActions, sync: makeLinkedInSync },
-    );
-
-    // Fully composed layer: platform (with sync) + event store + browser pool
-    const fullLayer = syncLayer.pipe(Layer.provide(baseLayers));
+    const baseLayers = Layer.merge(BrowserPoolLive(pool), linkedInPlatform.stateLayer)
+      .pipe(Layer.provideMerge(EventStoreInMemory));
+    const config = {
+      platform: linkedInPlatform,
+      account: linkedInAccount,
+      actions: makeLinkedInActions,
+    };
+    const bareLayer = makePlatformLayer(LinkedInPlatform, config);
+    await using runtime = ManagedRuntime.make(makePlatformLayer(LinkedInPlatform, {
+      ...config,
+      sync: makeLinkedInSync,
+    }).pipe(Layer.provideMerge(baseLayers)));
+    const injection = Effect.map(linkedInPlatform.State, (state) =>
+      state.injectorFor(linkedInAccount));
 
     // ── Auth verification ──────────────────────────────────────────
 
@@ -207,7 +194,7 @@ test(
         );
       });
 
-      await Effect.runPromise(Effect.provide(program, fullLayer));
+      await runtime.runPromise(program);
     });
 
     await step("sync: thread views have messages", async () => {
@@ -233,7 +220,7 @@ test(
         }
       });
 
-      await Effect.runPromise(Effect.provide(program, fullLayer));
+      await runtime.runPromise(program);
     });
 
     await step("sync: contact directory populated", async () => {
@@ -275,7 +262,7 @@ test(
         }
       });
 
-      await Effect.runPromise(Effect.provide(program, fullLayer));
+      await runtime.runPromise(program);
     });
 
     await step("sync: reply directionality tracked", async () => {
@@ -320,7 +307,7 @@ test(
         );
       });
 
-      await Effect.runPromise(Effect.provide(program, fullLayer));
+      await runtime.runPromise(program);
     });
 
     await step("sync: ConversationsSynced event emitted", async () => {
@@ -337,7 +324,7 @@ test(
         );
       });
 
-      await Effect.runPromise(Effect.provide(program, fullLayer));
+      await runtime.runPromise(program);
     });
 
     // ════════════════════════════════════════════════════════════════
@@ -367,7 +354,7 @@ test(
         assert.deepEqual(Option.isSome(threadOpt), true, "Thread should exist after send");
       });
 
-      await Effect.runPromise(Effect.provide(program, fullLayer));
+      await runtime.runPromise(program);
     });
 
     await step("action: viewProfile emits ProfileViewed", async () => {
@@ -390,7 +377,7 @@ test(
         assert(viewedEvents.length > 0, "Should have ProfileViewed event");
       });
 
-      await Effect.runPromise(Effect.provide(program, fullLayer));
+      await runtime.runPromise(program);
     });
 
     await step("action: followUser emits UserFollowed", async () => {
@@ -412,7 +399,7 @@ test(
         assert(followedEvents.length > 0, "Should have UserFollowed event");
       });
 
-      await Effect.runPromise(Effect.provide(program, fullLayer));
+      await runtime.runPromise(program);
     });
 
     await step("action: sendConnectionRequest emits event", async () => {
@@ -450,7 +437,7 @@ test(
         );
       });
 
-      await Effect.runPromise(Effect.provide(program, fullLayer));
+      await runtime.runPromise(program);
     });
 
     await step("action: withdrawInvitation emits event", async () => {
@@ -495,7 +482,7 @@ test(
         );
       });
 
-      await Effect.runPromise(Effect.provide(program, fullLayer));
+      await runtime.runPromise(program);
     });
 
     // ════════════════════════════════════════════════════════════════
@@ -506,7 +493,7 @@ test(
 
     await step("state: weekly invite tracking", async () => {
       const program = Effect.gen(function* () {
-        const injector = yield* LinkedInInjection;
+        const injector = yield* injection;
         const platform = yield* LinkedInPlatform;
 
         yield* injector.append(parseEvent({
@@ -530,12 +517,12 @@ test(
         assert(inbox.pendingInvitations > 0);
       });
 
-      await Effect.runPromise(Effect.provide(program, fullLayer));
+      await runtime.runPromise(program);
     });
 
     await step("state: restriction tracking", async () => {
       const program = Effect.gen(function* () {
-        const injector = yield* LinkedInInjection;
+        const injector = yield* injection;
         const platform = yield* LinkedInPlatform;
 
         const retryAfter = new Date(Date.now() + 60 * 60 * 1000).toISOString();
@@ -572,12 +559,12 @@ test(
         );
       });
 
-      await Effect.runPromise(Effect.provide(program, fullLayer));
+      await runtime.runPromise(program);
     });
 
     await step("state: challenged auth updates browser view", async () => {
       const program = Effect.gen(function* () {
-        const injector = yield* LinkedInInjection;
+        const injector = yield* injection;
         const platform = yield* LinkedInPlatform;
 
         yield* injector.append(parseEvent({
@@ -608,12 +595,12 @@ test(
         yield* Effect.sleep(100);
       });
 
-      await Effect.runPromise(Effect.provide(program, fullLayer));
+      await runtime.runPromise(program);
     });
 
     await step("state: event injection roundtrip", async () => {
       const program = Effect.gen(function* () {
-        const injector = yield* LinkedInInjection;
+        const injector = yield* injection;
         const eventStore = yield* EventStoreTag;
 
         yield* injector.append(parseEvent({
@@ -637,7 +624,7 @@ test(
         assert(authEvent != null, "AuthObserved should be in the event store");
       });
 
-      await Effect.runPromise(Effect.provide(program, fullLayer));
+      await runtime.runPromise(program);
     });
 
     // ── Teardown ───────────────────────────────────────────────────

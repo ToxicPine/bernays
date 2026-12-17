@@ -1,52 +1,22 @@
 // plugins/linkedindojo/mod.ts
 // LinkedIn Dojo platform definition — browser-free testing environment
 
-import type { PlatformDefinition } from "@bernays/server/platforms";
+import { definePlatform } from "@bernays/server/platforms";
 
 import {
   LINKEDIN_DOJO_SCOPE,
-  type LinkedInDojoEvent,
+  LinkedInAnchorSchema,
   LinkedInDojoEventSchema,
-  type LinkedInDojoScope,
 } from "./schemas.ts";
-import { type LinkedInAnchor, LinkedInAnchorSchema } from "./schemas.ts";
-import type {
-  LinkedInAccount,
-  LinkedInBrowser,
-  LinkedInContact,
-  LinkedInInbox,
-  LinkedInThread,
-} from "./views.ts";
-import {
-  linkedInDojoBehavior,
-  type LinkedInDojoPluginState,
-} from "./behavior.ts";
+import { linkedInDojoBehavior, type LinkedInDojoTypes } from "./behavior.ts";
 
-const LINKEDIN_IDENTITY = "linkedin" as const;
-type LinkedInIdentity = typeof LINKEDIN_IDENTITY;
-
-// =============================================================================
-// Platform Definition
-// =============================================================================
-
-export const linkedInDojoPlatform: PlatformDefinition<
-  LinkedInDojoScope,
-  LinkedInIdentity,
-  LinkedInDojoEvent,
-  LinkedInAnchor,
-  LinkedInThread,
-  LinkedInInbox,
-  LinkedInAccount,
-  LinkedInBrowser,
-  LinkedInContact,
-  LinkedInDojoPluginState
-> = {
+export const linkedInDojoPlatform = definePlatform<LinkedInDojoTypes>({
   scope: LINKEDIN_DOJO_SCOPE,
-  identity: LINKEDIN_IDENTITY,
+  identity: "linkedin",
   eventSchema: LinkedInDojoEventSchema,
   anchorSchema: LinkedInAnchorSchema,
   behavior: linkedInDojoBehavior,
-};
+});
 
 // =============================================================================
 // Re-exports
@@ -74,7 +44,7 @@ export {
 
 export {
   linkedInDojoBehavior,
-  LinkedInDojoInjector,
+  type LinkedInDojoTypes,
   type LinkedInDojoPluginState,
 } from "./behavior.ts";
 

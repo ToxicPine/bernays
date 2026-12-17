@@ -1,6 +1,5 @@
 import type { BrowserConfigId, CanonicalId, ParticipantId, ThreadId } from "@bernays/server/core";
 import type { PlatformBehavior } from "@bernays/server/platforms";
-import { makeInjectorTag } from "@bernays/server/projections";
 import {
   addGraphMessage,
   calculateUnreadCount,
@@ -9,11 +8,9 @@ import {
   threadNodes,
 } from "@bernays/server/views";
 import {
-  LINKEDIN_DOJO_SCOPE,
   type LinkedInAnchor,
   type LinkedInDojoAuthObserved,
   type LinkedInDojoEvent,
-  type LinkedInDojoScope,
 } from "./schemas.ts";
 import type {
   LinkedInAccount,
@@ -132,25 +129,17 @@ const materializeThread = (
   };
 };
 
-export const LinkedInDojoInjector = makeInjectorTag<LinkedInDojoEvent>(
-  "LinkedInDojoInjector",
-);
+export interface LinkedInDojoTypes {
+  event: LinkedInDojoEvent;
+  state: LinkedInDojoPluginState;
+  account: LinkedInAccount;
+  thread: LinkedInThread;
+  inbox: LinkedInInbox;
+  browser: LinkedInBrowser;
+  contact: LinkedInContact;
+}
 
-export const linkedInDojoBehavior: PlatformBehavior<
-  LinkedInDojoScope,
-  "linkedin",
-  LinkedInDojoEvent,
-  LinkedInAnchor,
-  LinkedInThread,
-  LinkedInInbox,
-  LinkedInAccount,
-  LinkedInBrowser,
-  LinkedInContact,
-  LinkedInDojoPluginState
-> = {
-  scope: LINKEDIN_DOJO_SCOPE,
-  identity: "linkedin",
-
+export const linkedInDojoBehavior: PlatformBehavior<LinkedInDojoTypes> = {
   emptyState: () => ({
     graph: emptyGraphState(),
     conversations: new Map(),
@@ -228,17 +217,13 @@ export const linkedInDojoBehavior: PlatformBehavior<
     };
   },
 
-  materializeBrowsers: (
-    platform: LinkedInDojoPluginState,
-    account: LinkedInAccount,
-    runningConfigIds: ReadonlySet<BrowserConfigId>,
-  ): readonly LinkedInBrowser[] => {
+  materializeBrowsers: (platform, account, runningConfigIds) => {
     const browsers = platform.browsers.get(account.id);
     const effectiveRunningIds = runningConfigIds.size > 0
       ? runningConfigIds
       : new Set(account.browserBindings.map((b) => b.configId));
 
-    return account.browserBindings.map((binding): LinkedInBrowser => {
+    return account.browserBindings.map((binding) => {
       const bs = browsers?.get(binding.configId);
       const authStatus = bs?.authStatus ?? "unknown";
 

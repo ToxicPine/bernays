@@ -12,14 +12,13 @@ import { Context, Effect, Layer, Option } from "effect";
 import type { BriefingEvent } from "$/events/briefing.ts";
 import { BRIEFING_SCOPE } from "$/core/scope.ts";
 import { AgentId, BriefingId, CorrelationId, EventId } from "$/core/branded.ts";
-import type { Injector } from "$/projections/injector.ts";
-import type { Projection } from "$/projections/projection.ts";
-import { BriefingEventSchema } from "$/events/briefing.ts";
-import { makeInjectionLayer, makeInjectorTag } from "$/projections/injector.ts";
 import {
-  makeProjectionLayer,
-  makeProjectionTag,
-} from "$/projections/projection.ts";
+  type Injector,
+  makeInjector,
+  makeProjection,
+  type Projection,
+} from "$/projections/mod.ts";
+import { BriefingEventSchema } from "$/events/briefing.ts";
 import { EventStoreTag } from "$/store/mod.ts";
 import {
   type BriefingView,
@@ -34,6 +33,7 @@ import {
 export type BriefingErrorCode =
   | "NotFound"
   | "InvalidState"
+  | "QueryFailed"
   | "InjectionFailed";
 
 export interface BriefingError {
@@ -55,13 +55,13 @@ export const briefingError = (
 
 export interface BriefingService {
   /** All briefings where this agent is the recipient and hasn't responded yet. */
-  readonly pending: Effect.Effect<readonly BriefingView[]>;
+  readonly pending: Effect.Effect<readonly BriefingView[], BriefingError>;
   /** All briefings currently in progress. */
-  readonly active: Effect.Effect<readonly BriefingView[]>;
+  readonly active: Effect.Effect<readonly BriefingView[], BriefingError>;
   /** All briefings this agent is involved in. */
-  readonly all: Effect.Effect<readonly BriefingView[]>;
+  readonly all: Effect.Effect<readonly BriefingView[], BriefingError>;
   /** Look up a single briefing. */
-  readonly get: (id: string) => Effect.Effect<Option.Option<BriefingView>>;
+  readonly get: (id: string) => Effect.Effect<Option.Option<BriefingView>, BriefingError>;
 
   /** Request a new briefing with another agent. */
   readonly request: (
@@ -107,20 +107,6 @@ export class Briefing extends Context.Service<
 >()("sockpuppet/Briefing") {}
 
 // =============================================================================
-// Scoped Tags for Briefing's Injection/Projection
-// =============================================================================
-
-/** Injector tag for briefing events. */
-export const BriefingInjection = makeInjectorTag<BriefingEvent>(
-  "briefing/Injection",
-);
-
-/** Projection tag for briefing events. */
-export const BriefingProjection = makeProjectionTag<BriefingEvent>(
-  "briefing/Projection",
-);
-
-// =============================================================================
 // Implementation
 // =============================================================================
 
@@ -140,21 +126,15 @@ const makeBriefingServiceImpl = (
     event: BriefingEvent,
   ): Effect.Effect<void, BriefingError> =>
     injector.append(event).pipe(
-      Effect.catch((err) =>
-        Effect.fail(
-          briefingError(
-            "InjectionFailed",
-            `Failed to record event: ${err.message}`,
-            err,
-          ),
-        )
-      ),
+      Effect.mapError((err) => briefingError("InjectionFailed", err.message, err)),
     );
 
-  const allEvents = (): Effect.Effect<readonly BriefingEvent[]> =>
-    projection.query().pipe(Effect.orDie);
+  const allEvents = () =>
+    projection.query().pipe(
+      Effect.mapError((err) => briefingError("QueryFailed", err.message, err)),
+    );
 
-  const allViews = (): Effect.Effect<ReadonlyMap<string, BriefingView>> =>
+  const allViews = () =>
     Effect.map(allEvents(), (events) => deriveBriefings(events, self));
 
   const getBriefingOrFail = (
@@ -308,46 +288,12 @@ const makeBriefingServiceImpl = (
   };
 };
 
-// =============================================================================
-// Briefing Layer
-// =============================================================================
-
-/**
- * Create a Layer that provides the Briefing service.
- * Creates injection/projection layers internally - caller only needs EventStoreTag.
- * Also exports BriefingInjection and BriefingProjection for direct access if needed.
- */
-export const makeBriefingLayer = (
-  self: AgentId,
-): Layer.Layer<
-  Briefing | Injector<BriefingEvent> | Projection<BriefingEvent>,
-  never,
-  EventStoreTag
-> => {
-  const injectionLayer = makeInjectionLayer(
-    BriefingInjection,
-    BRIEFING_SCOPE,
-    BriefingEventSchema,
-  );
-  const projectionLayer = makeProjectionLayer(
-    BriefingProjection,
-    BRIEFING_SCOPE,
-    BriefingEventSchema,
-  );
-
-  const serviceLayer = Layer.effect(
-    Briefing,
-    Effect.gen(function* () {
-      const injector = yield* BriefingInjection;
-      const projection = yield* BriefingProjection;
-      return makeBriefingServiceImpl(self, injector, projection);
-    }),
-  );
-
-  // Use provideMerge to both satisfy internal dependencies AND export the
-  // injection/projection tags for consumers that need direct access.
-  return serviceLayer.pipe(
-    Layer.provideMerge(injectionLayer),
-    Layer.provideMerge(projectionLayer),
-  );
-};
+export const makeBriefingLayer = (self: AgentId) =>
+  Layer.effect(Briefing, Effect.gen(function* () {
+    const store = yield* EventStoreTag;
+    return makeBriefingServiceImpl(
+      self,
+      makeInjector(store, BRIEFING_SCOPE, BriefingEventSchema),
+      makeProjection(store, BRIEFING_SCOPE, BriefingEventSchema),
+    );
+  }));

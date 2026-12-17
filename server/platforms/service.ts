@@ -1,178 +1,101 @@
-// src/platforms/service.ts
-// Platform service — what sockpuppets use
+import { Context, Effect, Latch, Layer, type Option, Schedule, Stream } from "effect";
+import type { BrowserConfigId, ThreadId } from "$/core/branded.ts";
+import { type AccountInjector, makeInjector, makeProjection } from "$/projections/mod.ts";
+import { EventStoreTag } from "$/store/mod.ts";
+import type { ExecuteError, PlatformDefinition, PlatformTypes } from "./mod.ts";
 
-import { Effect, Option, Ref, type Scope as EffectScope, Stream } from "effect";
-import type {
-  BrowserConfigId,
-  ParticipantId,
-  Scope,
-  ThreadId,
-} from "$/core/branded.ts";
-import type { EventStoreError, StorableEvent } from "$/store/mod.ts";
-import type { BaseInboxView } from "$/views/inbox.ts";
-import type { BaseThreadView } from "$/views/thread.ts";
-import type { BaseAccount, BaseBoundBrowser } from "$/views/browser.ts";
-import type { BaseContact } from "$/views/contact.ts";
-import { BrowserPool } from "$/browsers/mod.ts";
-import type { Projection } from "$/projections/projection.ts";
-import type { ActionsRecord, PlatformDefinition } from "$/platforms/mod.ts";
-
-// =============================================================================
-// Platform Service Interface
-// =============================================================================
-
-/**
- * PlatformService is what sockpuppets use to interact with a platform.
- * Views are materialized from a Ref holding plugin-wide state. A background
- * fiber keeps the state current by subscribing to the Projection stream.
- */
-export interface PlatformService<
-  TScope extends Scope,
-  TIdentity extends string,
-  TActions extends ActionsRecord,
-  TInbox extends BaseInboxView<unknown>,
-  TThread extends BaseThreadView<unknown>,
-  TBrowser extends BaseBoundBrowser,
-  TContact extends BaseContact<TIdentity>,
-> {
-  readonly scope: TScope;
-  readonly identity: TIdentity;
-  readonly participantId: ParticipantId<TIdentity>;
-
-  readonly inbox: Effect.Effect<TInbox, EventStoreError>;
-
-  readonly thread: (
-    id: ThreadId,
-  ) => Effect.Effect<Option.Option<TThread>, EventStoreError>;
-
-  readonly browsers: Effect.Effect<readonly TBrowser[], EventStoreError>;
-
+export interface PlatformService<P extends PlatformTypes, Actions> {
+  readonly scope: P["event"]["scope"];
+  readonly identity: P["account"]["id"]["__scope"];
+  readonly participantId: P["account"]["id"];
+  readonly inbox: Effect.Effect<P["inbox"]>;
+  readonly thread: (id: ThreadId) => Effect.Effect<Option.Option<P["thread"]>>;
+  readonly preferBrowser: (id?: BrowserConfigId) => Effect.Effect<void, ExecuteError>;
+  readonly browsers: Effect.Effect<readonly P["browser"][]>;
   readonly contact: (
-    id: ParticipantId<TIdentity>,
-  ) => Effect.Effect<Option.Option<TContact>, EventStoreError>;
-
-  readonly actions: TActions;
+    id: P["account"]["id"],
+  ) => Effect.Effect<Option.Option<P["contact"]>>;
+  readonly actions: Actions;
 }
 
-// =============================================================================
-// Platform Service Factory (Ref-based, reactive)
-// =============================================================================
-
-/**
- * Creates a PlatformService backed by a Ref that is kept current by a
- * background fiber subscribing to the Projection stream.
- *
- * 1. Hydrate: query all existing events, fold into state, create Ref
- * 2. Subscribe: fork a background fiber that folds new events into the Ref
- * 3. Materialize: each service method reads from Ref + pure materialization
- *
- * Must be run within a Scope (Layer.effect) so the background fiber is
- * interrupted when the layer is released.
- */
-export const makePlatformService = <
-  TScope extends Scope,
-  TIdentity extends string,
-  TEvent extends StorableEvent & { readonly scope: TScope },
-  TAnchor,
-  TThread extends BaseThreadView<TAnchor>,
-  TInbox extends BaseInboxView<unknown>,
-  TAccount extends BaseAccount<TIdentity>,
-  TBrowser extends BaseBoundBrowser,
-  TContact extends BaseContact<TIdentity>,
-  TActions extends ActionsRecord,
-  TPluginState,
->(
-  platform: PlatformDefinition<
-    TScope,
-    TIdentity,
-    TEvent,
-    TAnchor,
-    TThread,
-    TInbox,
-    TAccount,
-    TBrowser,
-    TContact,
-    TPluginState
-  >,
-  account: TAccount,
-  projection: Projection<TEvent>,
-  actions: TActions,
-): Effect.Effect<
-  PlatformService<
-    TScope,
-    TIdentity,
-    TActions,
-    TInbox,
-    TThread,
-    TBrowser,
-    TContact
-  >,
-  EventStoreError,
-  BrowserPool | EffectScope.Scope
-> =>
+/** Fold one platform log and follow it for the lifetime of the layer. */
+const makePlatformState = <P extends PlatformTypes>(
+  { scope, behavior, eventSchema }: PlatformDefinition<P>,
+) =>
   Effect.gen(function* () {
-    const pool = yield* BrowserPool;
-    const behavior = platform.behavior;
+    const store = yield* EventStoreTag;
+    const injector = makeInjector(store, scope, eventSchema);
+    const projection = makeProjection(store, scope, eventSchema);
+    const apply = (state: P["state"], events: readonly P["event"][]) => {
+      for (const event of events) behavior.applyEvent(state, event);
+    };
+    const replay = Effect.gen(function* () {
+      const state = behavior.emptyState();
+      const events = yield* projection.query();
+      apply(state, events);
+      return { state, after: events.at(-1)?.eventId };
+    });
 
-    // 1. Hydrate: full fold from existing events
-    const events = yield* projection.query();
-    const state = behavior.emptyState();
-    for (const event of events) behavior.applyEvent(state, event);
-    const stateRef = yield* Ref.make(state);
-
-    // 2. Subscribe: background fiber folds new events into state
-    yield* projection.subscribe(events.at(-1)?.eventId).pipe(
-      Stream.runForEach((chunk) =>
-        Ref.update(stateRef, (s) => {
-          for (const event of chunk) behavior.applyEvent(s, event);
-          return s;
-        })
-      ),
+    const ready = yield* Latch.make(true);
+    let live: Effect.Success<typeof replay> | undefined = yield* replay;
+    yield* Effect.gen(function* () {
+      const current = live ??= yield* replay;
+      yield* ready.open;
+      yield* projection.subscribe(current.after).pipe(
+        Stream.runForEach((events) => Effect.sync(() => apply(current.state, events))),
+      );
+      return yield* Effect.die(new Error("Platform subscription ended"));
+    }).pipe(
+      Effect.sandbox,
+      Effect.tapError((cause) => {
+        // A reducer may have partially mutated the graph. Never serve or resume it.
+        ready.closeUnsafe();
+        live = undefined;
+        return Effect.logError("Rebuilding platform state", { scope }, cause);
+      }),
+      Effect.retry(Schedule.min([
+        Schedule.exponential("1 second"),
+        Schedule.spaced("1 minute"),
+      ])),
       Effect.forkScoped({ startImmediately: true }),
     );
 
-    // 3. Helper: get running browser config IDs
-    const getRunningConfigIds = Effect.gen(function* () {
-      const results = yield* Effect.forEach(
-        account.browserBindings,
-        (binding) =>
-          Effect.gen(function* () {
-            const running = yield* pool.isRunning(binding.configId);
-            return running ? binding.configId : null;
-          }),
+    // Check again after waking in case another batch failed before this reader ran.
+    const read = <A>(materialize: (state: P["state"]) => A): Effect.Effect<A> =>
+      Effect.suspend(() => live
+        ? Effect.succeed(materialize(live.state))
+        : Effect.andThen(ready.await, () => read(materialize))
       );
-      return new Set(
-        results.filter(
-          (id): id is BrowserConfigId => id !== null,
-        ),
-      );
-    });
 
-    // 4. Service: reads from ref + materializes
     return {
-      scope: platform.scope,
-      identity: platform.identity,
-      participantId: account.id,
-
-      inbox: Effect.map(Ref.get(stateRef), (s) =>
-        behavior.materializeInbox(s, account.id)),
-
-      thread: (threadId) =>
-        Effect.map(Ref.get(stateRef), (s) =>
-          Option.fromNullishOr(behavior.materializeThread(s, account.id, threadId))),
-
-      browsers: Effect.gen(function* () {
-        const s = yield* Ref.get(stateRef);
-        const runningIds = yield* getRunningConfigIds;
-        return behavior.materializeBrowsers(s, account, runningIds);
+      scope,
+      submit: injector.submit,
+      injectorFor: (account: P["account"]): AccountInjector<P["event"]> => ({
+        scope,
+        append: (event) => Effect.asVoid(injector.submit({ ...event, accountId: account.id })),
       }),
-
-      contact: (participantId) =>
-        Effect.map(Ref.get(stateRef), (s) =>
-          Option.fromNullishOr(
-            behavior.materializeContact?.(s, account.id, participantId),
-          )),
-
-      actions,
+      views: (account: P["account"], since?: string) => ({
+        inbox: read((state) => behavior.materializeInbox(state, account.id, since)),
+        thread: (id: ThreadId) =>
+          read((state) => behavior.materializeThread(state, account.id, id, since)),
+        browsers: (running: ReadonlySet<BrowserConfigId>) =>
+          read((state) => behavior.materializeBrowsers(state, account, running)),
+        contact: (id: P["account"]["id"]) =>
+          read((state) => behavior.materializeContact?.(state, account.id, id)),
+      }),
     };
   });
+
+export type PlatformState<P extends PlatformTypes> =
+  Effect.Success<ReturnType<typeof makePlatformState<P>>>;
+
+/** Define once so all account layers in a deployment share this layer instance. */
+export const definePlatform = <P extends PlatformTypes>(
+  definition: PlatformDefinition<P>,
+) => {
+  const State = Context.Service<PlatformState<P>>(`${definition.scope}/State`);
+  const stateLayer = Layer.effect(State, makePlatformState(definition));
+  return { ...definition, State, stateLayer };
+};
+
+export type Platform<P extends PlatformTypes> = ReturnType<typeof definePlatform<P>>;

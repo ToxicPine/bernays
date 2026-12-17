@@ -168,8 +168,8 @@ export const EventStorePostgres = (
                 return payloadsFromRows(rows);
               }
               case "byScope": {
-                const sinceCond = "since" in q && q.since ? "and ts >= $2" : "";
-                const params = "since" in q && q.since
+                const sinceCond = q.since ? "and ts >= $2" : "";
+                const params = q.since
                   ? [q.scope, q.since]
                   : [q.scope];
                 const rows = await sql.unsafe(

@@ -1,171 +1,88 @@
-// api/src/context.ts
-// Shared server context — stores, registries, projections
-
-import { Effect, Layer, ManagedRuntime } from "effect";
+import { Effect, Layer, ManagedRuntime, Option } from "effect";
 import {
   type ConfigStoreService,
+  createPostgresConfigStore,
   EventStorePostgres,
   type EventStoreService,
   EventStoreTag,
 } from "@bernays/server/store";
-import {
-  type AnyPlatform,
-  createPlatformRegistry,
-  type PlatformDefinition,
-  type PlatformRegistry,
-} from "@bernays/server/platforms";
-import {
-  type Injector,
-  makeInjectionLayer,
-  makeInjectorTag,
-  makeProjectionLayer,
-  makeProjectionTag,
-  type Projection,
-} from "@bernays/server/projections";
-import {
-  BRIEFING_SCOPE,
-  ParticipantIdFromString,
-  type Scope,
-} from "@bernays/server/core";
-import { BriefingEventSchema } from "@bernays/server/events";
-import type { BaseAccount } from "@bernays/server/views";
-import type { StorableEvent } from "@bernays/server/store";
-
-// Plugins
+import type { PlatformDefinition, PlatformState, PlatformTypes } from "@bernays/server/platforms";
+import { createInjectorError, makeProjection, type Projection } from "@bernays/server/projections";
+import { BRIEFING_SCOPE, ParticipantId, participantIdSchema, type Scope } from "@bernays/server/core";
+import { type BriefingEvent, BriefingEventSchema } from "@bernays/server/events";
 import {
   createPostgresLinkedInAccountStore,
   linkedInPlatform,
 } from "@bernays/plugins/linkedin";
 
-// =============================================================================
-// Server Context
-// =============================================================================
-
-/**
- * Read-only view of an account store — only the operations the API needs.
- */
-export interface AccountStoreView {
-  readonly get: (
-    id: string,
-  ) => Effect.Effect<import("effect").Option.Option<BaseAccount>>;
-  readonly list: () => Effect.Effect<readonly BaseAccount[]>;
-}
+/** Bind the concrete plugin types before placing platforms in a common map. */
+export const bindPlatform = <P extends PlatformTypes>(
+  platform: PlatformDefinition<P>,
+  state: PlatformState<P>,
+  accounts: {
+    get: (id: P["account"]["id"]) => Effect.Effect<Option.Option<P["account"]>>;
+    list: () => Effect.Effect<readonly P["account"][]>;
+  },
+) => {
+  const { scope, identity } = platform;
+  const participant = participantIdSchema(identity);
+  const get = (id: string) => accounts.get(ParticipantId(identity, id));
+  return {
+    scope,
+    get,
+    list: accounts.list,
+    submit: (payload: unknown) =>
+      state.submit(payload, (event) => Effect.gen(function* () {
+        // The platform schema decides which events require an owner.
+        if (!("accountId" in event)) return;
+        const id = participant.safeParse(event.accountId);
+        if (!id.success || Option.isNone(yield* accounts.get(id.data))) {
+          return yield* Effect.fail(
+            createInjectorError("ValidationFailed", "A registered accountId is required"),
+          );
+        }
+      })),
+    views: (id: string, since?: string) =>
+      Effect.gen(function* () {
+        const account = yield* get(id);
+        if (Option.isNone(account)) return;
+        const views = state.views(account.value, since);
+        return {
+          inbox: views.inbox,
+          thread: views.thread,
+          browsers: () => views.browsers(new Set()),
+          contact: (rawId: string) => views.contact(ParticipantId(identity, rawId)),
+        };
+      }),
+  };
+};
 
 export interface ServerContext {
-  /** The event store service — used by the GET /events endpoint for unscoped queries. */
   readonly eventStore: EventStoreService;
   readonly configStore: ConfigStoreService;
-  readonly registry: PlatformRegistry;
-  readonly injectors: ReadonlyMap<Scope, Injector<StorableEvent>>;
-  readonly projections: ReadonlyMap<Scope, Projection<StorableEvent>>;
-  readonly accountStores: ReadonlyMap<string, AccountStoreView>;
+  readonly platforms: ReadonlyMap<Scope, ReturnType<typeof bindPlatform>>;
+  readonly briefings: Projection<BriefingEvent>;
 }
-
-// =============================================================================
-// Platform Registration
-// =============================================================================
-
-const asPlatform = (
-  p: PlatformDefinition<any, any, any, any, any, any, any, any, any, any>,
-): AnyPlatform => p as AnyPlatform;
-
-const PLATFORMS: readonly AnyPlatform[] = [
-  asPlatform(linkedInPlatform),
-];
-
-// =============================================================================
-// Context Factory
-// =============================================================================
 
 export interface ServerConfig {
   readonly databaseUrl: string;
 }
 
 export const createServerContext = async (
-  config: ServerConfig,
+  { databaseUrl }: ServerConfig,
 ): Promise<ServerContext> => {
-  const { databaseUrl } = config;
-
-  // Build a managed runtime for the EventStore so the Layer's scope
-  // (SQL connection + poll fiber) stays alive for the server's lifetime.
-  const eventStoreRuntime = ManagedRuntime.make(
-    EventStorePostgres({ databaseUrl }),
+  const runtime = ManagedRuntime.make(
+    linkedInPlatform.stateLayer.pipe(Layer.provideMerge(EventStorePostgres({ databaseUrl }))),
   );
-  const eventStore = await eventStoreRuntime.runPromise(EventStoreTag);
-
-  const { createPostgresConfigStore } = await import("@bernays/server/store");
-  const configStore = await createPostgresConfigStore({
-    connectionString: databaseUrl,
-  });
-
-  // Register platforms
-  const registry = createPlatformRegistry(PLATFORMS);
-
-  // Provide a Layer.succeed layer for injection/projection layers so they
-  // share the same already-initialised EventStoreService.
-  const eventStoreLayer = Layer.succeed(EventStoreTag, eventStore);
-
-  const injectors = new Map<Scope, Injector<StorableEvent>>();
-  const projections = new Map<Scope, Projection<StorableEvent>>();
-
-  for (const platform of PLATFORMS) {
-    const scope = platform.scope;
-    const schema = platform.eventSchema;
-
-    const injTag = makeInjectorTag<StorableEvent>(`${scope}/Injection`);
-    const projTag = makeProjectionTag<StorableEvent>(`${scope}/Projection`);
-
-    const injLayer = makeInjectionLayer(injTag, scope, schema).pipe(
-      Layer.provide(eventStoreLayer),
-    );
-    const projLayer = makeProjectionLayer(projTag, scope, schema).pipe(
-      Layer.provide(eventStoreLayer),
-    );
-
-    const inj = await Effect.runPromise(
-      Effect.provide(injTag, injLayer),
-    );
-    const proj = await Effect.runPromise(
-      Effect.provide(projTag, projLayer),
-    );
-
-    injectors.set(scope, inj);
-    projections.set(scope, proj);
-  }
-
-  // Briefing projection for read access
-  const briefingProjTag = makeProjectionTag<StorableEvent>(
-    "briefing/Projection",
-  );
-  const briefingProjLayer = makeProjectionLayer(
-    briefingProjTag,
-    BRIEFING_SCOPE,
-    BriefingEventSchema,
-  ).pipe(Layer.provide(eventStoreLayer));
-
-  const briefingProj = await Effect.runPromise(
-    Effect.provide(briefingProjTag, briefingProjLayer),
-  );
-  projections.set(BRIEFING_SCOPE, briefingProj);
-
-  // Create account stores per platform identity
-  const accountStores = new Map<string, AccountStoreView>();
-
-  const linkedInAccountStore = await createPostgresLinkedInAccountStore({
-    connectionString: databaseUrl,
-  });
-  accountStores.set("linkedin", {
-    get: (id) =>
-      linkedInAccountStore.get(ParticipantIdFromString<"linkedin">(id)),
-    list: () => linkedInAccountStore.list(),
-  });
-
+  const eventStore = await runtime.runPromise(EventStoreTag);
+  const configStore = await createPostgresConfigStore({ connectionString: databaseUrl });
+  const accounts = await createPostgresLinkedInAccountStore({ connectionString: databaseUrl });
+  const state = await runtime.runPromise(linkedInPlatform.State);
+  const linkedin = bindPlatform(linkedInPlatform, state, accounts);
   return {
     eventStore,
     configStore,
-    registry,
-    injectors,
-    projections,
-    accountStores,
+    platforms: new Map([[linkedin.scope, linkedin]]),
+    briefings: makeProjection(eventStore, BRIEFING_SCOPE, BriefingEventSchema),
   };
 };

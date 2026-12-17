@@ -1,72 +1,16 @@
-// plugins/linkedin/mod.ts
-// LinkedIn platform definition and barrel exports
+import { definePlatform } from "@bernays/server/platforms";
+import { LINKEDIN_SCOPE, LinkedInAnchorSchema, LinkedInEventSchema } from "./schemas.ts";
+import { linkedInBehavior, type LinkedInTypes } from "./behavior.ts";
 
-import type { PlatformDefinition } from "@bernays/server/platforms";
-import { makeInjectionLayer } from "@bernays/server/projections";
-import {
-  makeProjectionLayer,
-  makeProjectionTag,
-} from "@bernays/server/projections";
-import { LinkedInInjectionTag } from "./service.ts";
-
-import {
-  LINKEDIN_SCOPE,
-  type LinkedInAnchor,
-  LinkedInAnchorSchema,
-  type LinkedInEvent,
-  LinkedInEventSchema,
-  type LinkedInScope,
-} from "./schemas.ts";
-import type { LinkedInInbox, LinkedInThread } from "./views.ts";
-import type { LinkedInAccount } from "./account.ts";
-import type { LinkedInBrowser } from "./browser.ts";
-import type { LinkedInContact } from "./contact.ts";
-import { linkedInBehavior, type LinkedInPluginState } from "./behavior.ts";
-
-// =============================================================================
-// Platform Definition
-// =============================================================================
-
-export const linkedInPlatform: PlatformDefinition<
-  LinkedInScope,
-  "linkedin",
-  LinkedInEvent,
-  LinkedInAnchor,
-  LinkedInThread,
-  LinkedInInbox,
-  LinkedInAccount,
-  LinkedInBrowser,
-  LinkedInContact,
-  LinkedInPluginState
-> = {
+export const linkedInPlatform = definePlatform<LinkedInTypes>({
   scope: LINKEDIN_SCOPE,
   identity: "linkedin",
   eventSchema: LinkedInEventSchema,
   anchorSchema: LinkedInAnchorSchema,
   behavior: linkedInBehavior,
-};
+});
 
-// =============================================================================
-// Injection / Projection Tags & Layers
-// =============================================================================
-
-export const LinkedInInjection = LinkedInInjectionTag;
-
-export const LinkedInProjection = makeProjectionTag<LinkedInEvent>(
-  "linkedin/Projection",
-);
-
-export const LinkedInInjectionLive = makeInjectionLayer(
-  LinkedInInjection,
-  LINKEDIN_SCOPE,
-  LinkedInEventSchema,
-);
-
-export const LinkedInProjectionLive = makeProjectionLayer(
-  LinkedInProjection,
-  LINKEDIN_SCOPE,
-  LinkedInEventSchema,
-);
+export type { LinkedInTypes } from "./behavior.ts";
 
 // =============================================================================
 // Re-exports

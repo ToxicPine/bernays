@@ -53,8 +53,7 @@ export type StorableEvent = z.infer<typeof StorableEventSchema>;
 export type EventStoreQuery =
   | { type: "all" }
   | { type: "since"; timestamp: string }
-  | { type: "byScope"; scope: Scope }
-  | { type: "byScope"; scope: Scope; since: string }
+  | { type: "byScope"; scope: Scope; since?: string }
   | { type: "byCorrelation"; correlationId: string }
   | { type: "byIntent"; intentId: string };
 

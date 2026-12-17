@@ -8,8 +8,7 @@
 
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { Effect } from "effect";
-import { AgentId, BRIEFING_SCOPE } from "@bernays/server/core";
-import { type BriefingEvent } from "@bernays/server/events";
+import { AgentId } from "@bernays/server/core";
 import { deriveBriefings, getBriefing } from "@bernays/server/briefing";
 import type { ServerContext } from "../context.ts";
 import { ErrorSchema } from "../schemas.ts";
@@ -114,20 +113,6 @@ const getBriefingRoute = createRoute({
 });
 
 // =============================================================================
-// Helpers
-// =============================================================================
-
-const queryBriefingEvents = async (
-  ctx: ServerContext,
-): Promise<readonly BriefingEvent[]> => {
-  const projection = ctx.projections.get(BRIEFING_SCOPE);
-  if (!projection) return [];
-  return (await Effect.runPromise(
-    projection.query(),
-  )) as readonly BriefingEvent[];
-};
-
-// =============================================================================
 // App
 // =============================================================================
 
@@ -138,7 +123,7 @@ export const briefingsRoutes = (ctx: ServerContext) => {
   app.openapi(listBriefingsRoute, async (c) => {
     const { agentId, status } = c.req.valid("query");
     const self = AgentId(agentId);
-    const events = await queryBriefingEvents(ctx);
+    const events = await Effect.runPromise(ctx.briefings.query());
     const all = deriveBriefings(events, self);
     let briefings = [...all.values()];
 
@@ -157,7 +142,7 @@ export const briefingsRoutes = (ctx: ServerContext) => {
     const { briefingId } = c.req.valid("param");
     const { agentId } = c.req.valid("query");
     const self = AgentId(agentId);
-    const events = await queryBriefingEvents(ctx);
+    const events = await Effect.runPromise(ctx.briefings.query());
     const briefing = getBriefing(events, self, briefingId);
 
     if (!briefing) {

@@ -21,8 +21,8 @@ import {
   type ParticipantId as ParticipantIdType,
 } from "@bernays/server/core";
 import { hash } from "@bernays/server/core";
-import { BrowserPool } from "@bernays/server/browsers";
-import type { Injector } from "@bernays/server/projections";
+import type { PlatformDependencies } from "@bernays/server/runtime";
+import type { AccountInjector } from "@bernays/server/projections";
 import type { LinkedInAccount } from "./account.ts";
 import {
   LinkedInAnchorMessageObservedSchema,
@@ -33,7 +33,7 @@ import {
   LinkedInMessageObservedSchema,
 } from "./schemas.ts";
 import type { LinkedInProfileViewingMode } from "./browser.ts";
-import { LinkedInInjectionTag } from "./service.ts";
+import type { LinkedInTypes } from "./behavior.ts";
 
 // =============================================================================
 // Voyager API Types
@@ -274,7 +274,7 @@ const voyagerFetch = async <T>(
 const observeAuth = async (
   ctx: LinkedInCdpContext,
   configId: string,
-  injection: Injector<LinkedInEvent>,
+  injection: AccountInjector<LinkedInEvent>,
 ): Promise<"authenticated" | "expired" | "challenged"> => {
   const url = ctx.page.url();
 
@@ -359,7 +359,7 @@ const observeInbox = async (
   ctx: LinkedInCdpContext,
   account: LinkedInAccount,
   memberships: Map<string, string>,
-  injection: Injector<LinkedInEvent>,
+  injection: AccountInjector<LinkedInEvent>,
   seenMessages: Set<string>,
 ): Promise<{ threadCount: number }> => {
   const response = await voyagerFetch<VoyagerConversationsResponse>(
@@ -372,12 +372,23 @@ const observeInbox = async (
     return { threadCount: 0 };
   }
 
+  return recordInbox(response.elements, account, memberships, injection, seenMessages);
+};
+
+/** Persist one fetched page. A partial cycle must not advance the sync timestamp. */
+export const recordInbox = async (
+  conversations: readonly VoyagerConversation[],
+  account: LinkedInAccount,
+  memberships: Map<string, string>,
+  injection: AccountInjector<LinkedInEvent>,
+  seenMessages: Set<string>,
+): Promise<{ threadCount: number }> => {
   const selfId = account.id;
   let threadCount = 0;
-
-  for (const conversation of response.elements) {
+  const failures: unknown[] = [];
+  const recordConversation = async (conversation: VoyagerConversation) => {
     const conversationId = extractConversationId(conversation.entityUrn);
-    if (!conversationId) continue;
+    if (!conversationId) return;
 
     threadCount++;
 
@@ -445,9 +456,10 @@ const observeInbox = async (
       const fromProfile = msgEvent.from
         ?.["com.linkedin.voyager.messaging.MessagingMember"]?.miniProfile;
       const senderMemberId = extractMemberId(fromProfile?.entityUrn);
-      const senderId = senderMemberId
-        ? `linkedin:${senderMemberId}`
-        : String(selfId);
+      // An incomplete observation must not claim a sender for every viewer.
+      // Leave it unseen so a subsequent window can supply the missing identity.
+      if (!senderMemberId) continue;
+      const senderId = ParticipantId("linkedin", senderMemberId);
 
       // Extract content
       const msgContent = msgEvent.eventContent
@@ -497,6 +509,17 @@ const observeInbox = async (
       lastCanonicalId = canonicalId;
       isFirstInThread = false;
     }
+  };
+
+  for (const conversation of conversations) {
+    try {
+      await recordConversation(conversation);
+    } catch (error) {
+      failures.push(error);
+    }
+  }
+  if (failures.length) {
+    throw new AggregateError(failures, `Failed to record ${failures.length} conversation(s)`);
   }
 
   // Emit ConversationsSynced
@@ -520,31 +543,22 @@ const observeInbox = async (
 /**
  * Create a per-account sync fiber that observes LinkedIn state.
  *
- * Yields BrowserPool and Injector from Effect context — both are provided
- * by makePlatformLayer, so this fiber must be forked in that context.
- *
  * Observation tasks and frequencies (from Waalaxy internals):
  * - Auth check: every cycle (2 min)
  * - Inbox sync: every cycle (2 min)
  * - Profile viewing mode: once on startup, then every 30th cycle
- * - Connection status: every 30th cycle (~60 min)
- *
- * The sync fiber emits events through injection. The projection fiber
- * (in makePlatformLayer) folds them into the Ref<PluginState>.
  */
 export const makeLinkedInSync = (
-  account: LinkedInAccount,
-): Effect.Effect<never, never, Injector<LinkedInEvent> | BrowserPool> =>
+  deps: PlatformDependencies<LinkedInTypes>,
+): Effect.Effect<never> =>
   Effect.gen(function* () {
-    const pool = yield* BrowserPool;
-    const injection = yield* LinkedInInjectionTag;
-
-    const configId = account.browserBindings[0]?.configId;
-    if (!configId) {
+    const { account, pool, injector: injection } = deps;
+    if (!account.browserBindings.length) {
       yield* Effect.logWarning("LinkedIn Sync: No Browser Bindings Available");
       return yield* Effect.never;
     }
 
+    let previousConfigId: string | undefined;
     let cycle = 0;
     let profileViewingMode: LinkedInProfileViewingMode = "full";
     const seenMessages = new Set<string>();
@@ -552,6 +566,12 @@ export const makeLinkedInSync = (
 
     yield* Effect.repeat(
       Effect.gen(function* () {
+        const configId = deps.preferredConfigId;
+        if (!configId) return;
+        if (previousConfigId !== configId) {
+          previousConfigId = configId;
+          cycle = 0;
+        }
         cycle++;
         yield* Effect.logDebug(`LinkedIn Sync Cycle ${cycle}`);
 

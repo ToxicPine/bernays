@@ -25,7 +25,7 @@ implementation patterns.**
   - [Layer 0: Storage](#layer-0-storage)
   - [Layer 1: Browser Pool](#layer-1-browser-pool)
   - [Layer 2: API and Event Bus](#layer-2-api-and-event-bus)
-  - [Layer 3: Projection and Injection](#layer-3-projection-and-injection)
+  - [Layer 3: Event Flow](#layer-3-event-flow)
   - [Layer 4: Platform Service](#layer-4-platform-service)
   - [Layer 5: Sockpuppet](#layer-5-sockpuppet)
   - [Agent-to-Agent Briefings](#agent-to-agent-briefings)
@@ -92,6 +92,8 @@ the new message.
 Sockpuppets must account for that delay when deciding what to do next. Use the
 successful action result and record the decision in the journal, as above.
 Never resend solely because the message is missing from a subsequent read.
+If an action returns `linkedin:record_action`, LinkedIn already completed the
+action but writing its receipt failed. Verify the outcome before retrying.
 If a decision depends on the updated thread, check again later.
 
 ---
@@ -112,43 +114,22 @@ Everything complex is hidden behind these three interfaces.
 
 ### 2. One Flow
 
-Events flow through one path:
-
 ```
-Source → Injection → EventStore → Projection (subscribe) → Plugin State (Ref) → Sockpuppet
+Observation or action → Injector → EventStore → Projection → Platform state → View
 ```
 
-Auth events, message events, rate limit events—all platform-scoped, all the same
-pipe. No separate loops for different event types. Injection validates and
-persists to the EventStore. The EventStore pushes new events to subscribers.
-Projection wraps the store's subscribe stream with Zod validation. A background
-fiber folds events from the Projection stream into plugin-wide state held in a
-`Ref`. Sockpuppets read from the state via pure materialization.
+Each platform has one state per runtime. A plugin folds observations from all
+accounts into that state. When a sockpuppet reads a view, the plugin applies
+the platform's visibility rules for that viewer.
 
-Events enter the system from three sources:
+For example, Alice's session can supply a message that Bob can read because
+they belong to the same group chat. Alice's remaining invitation allowance
+belongs to Alice alone. Both facts live in the same LinkedIn state.
 
-- **Background sync** — each plugin defines a sync fiber that periodically
-  observes the platform via CDP (scrape inbox, check auth status, etc.) and
-  emits events through injection. This is the primary source of observation
-  events. The sync fiber is owned by the plugin and forked by
-  `makePlatformLayer`.
-- **Sockpuppet actions** — sockpuppets call actions (e.g., `sendMessage`), which
-  automate browsers via CDP, observe the results of what they did, and emit
-  events through injection. Actions are intentional acts — like a human sending
-  a message — whose consequences are recorded as events (e.g., `MessageSent`).
-  This is how the effects of deliberate behavior enter the event stream.
-- **HTTP API** — external event submission for manual injection, tooling, or
-  integration with outside systems.
-
-For public platforms (message boards, forums, public feeds), an external service
-can push observation events directly to the event store via the HTTP API. But
-the more general pattern is **observation deduplication via shared infra**: a
-plugin defines a shared layer that observes public state once and maintains a
-`Ref` of derived state. Each sockpuppet's sync fiber depends on this shared
-layer (via `RExtra` on `makePlatformLayer`) and reads from the shared `Ref`
-instead of scraping independently. This works for fully public platforms (the
-sync fiber becomes trivial) and for mixed platforms like LinkedIn (public posts
-observed once by the shared layer, private DMs observed per-account).
+The plugin decides how to observe the platform. An account can have a private
+browser session and a background sync fiber. External tools can also submit
+observations through the HTTP API. Sharing state lets one observation inform
+many views, even when several sessions fetch overlapping data.
 
 ### 3. Derive Everything
 
@@ -224,13 +205,13 @@ The behavior's `deriveBrowsers` folds these events to determine browser status.
 
 ### 10. Canonical IDs for Restartability
 
-Message events use deterministic IDs generated from content:
-
-```typescript
-const canonicalId = await hash(scope, threadAnchor, sender, content, timestamp);
-```
-
-Same message observed twice → same ID → deduplicated. This makes restarts safe.
+The store deduplicates retries by `eventId`. Two observations of the same
+message can have different event IDs. The graph stores a single node for
+their common `canonicalId`. LinkedIn derives that ID from the platform,
+conversation ID and message URN when observing a message. A LinkedIn
+`MessageSent` receipt records the action immediately. The message appears
+in the graph once sync observes its URN. This avoids duplicate replies without
+merging separate messages that happen to have identical text.
 
 ---
 
@@ -238,20 +219,18 @@ Same message observed twice → same ID → deduplicated. This makes restarts sa
 
 ```mermaid
 graph LR
-    ACT[Platform Actions] --> INJ[Injection]
+    OBS[Platform Observations] --> INJ[Injection]
+    ACT[Platform Actions] --> INJ
     API[HTTP API] --> INJ
     INJ --> ES[(EventStore)]
     ES -->|"subscribe stream"| PR[Projection]
-    PR -->|"background fiber folds"| PL[Platform Service]
-    PL -->|"Ref.get + materialize"| SP[Sockpuppet]
+    PR -->|"background fiber folds"| PL[Platform State]
+    PL -->|"materialize for viewer"| SP[Sockpuppet]
 ```
 
-All events flow through Injection, which validates via Zod and persists to the
-append-only event store. The EventStore pushes new events to subscribers via a
-scoped stream. Projection wraps this stream with Zod validation. A background
-fiber folds events from the stream into plugin-wide state held in a `Ref`
-(internal to the platform layer). The platform service materializes views from
-this state via pure functions on read.
+Injection validates the event before appending it. Projection validates stored
+events on replay and follows subsequent appends. A read uses the latest state
+the projection has applied.
 
 ---
 
@@ -429,40 +408,20 @@ const CorrelatedEventSchema = StorableEventSchema.extend({
 
 All domain events extend `CorrelatedEventSchema`.
 
-### Event Templates
+### Event templates and platform unions
 
-Templates provide base structure for common patterns. Platforms extend with
-their scope and platform-specific fields:
-
-```typescript
-// templates/auth.ts
-export const AuthObservedBase = CorrelatedEventSchema.extend({
-  configId: z.string().transform(BrowserConfigId),
-  participantId: z.string().transform(ParticipantId),
-  status: z.enum(["authenticated", "expired", "unknown"]),
-});
-
-// plugins/linkedin/schemas.ts
-const LinkedInAuthObservedSchema = AuthObservedBase.extend({
-  scope: z.literal("linkedin"),
-  type: z.literal("AuthObserved"),
-});
-```
-
-### Platform Event Unions
-
-Each platform defines a discriminated union of its event types:
+Plugins extend shared templates with their own fields. Each event type in the
+[LinkedIn union](plugins/linkedin/schemas.ts) declares whether it needs an
+account by including the fields from `accountFields("linkedin")`.
 
 ```typescript
-export const LinkedInEventSchema = z.discriminatedUnion("type", [
-  LinkedInAuthObservedSchema,
-  LinkedInRestrictionObservedSchema,
-  LinkedInAnchorMessageSchema,
-  LinkedInReplyMessageSchema,
+const account = accountFields("linkedin");
+const LinkedInEventSchema = z.discriminatedUnion("type", [
+  LinkedInAuthObservedSchema.extend(account),
+  LinkedInAnchorMessageObservedSchema,
+  LinkedInConversationParticipantsObservedSchema,
   // ...
 ]);
-
-export type LinkedInEvent = z.infer<typeof LinkedInEventSchema>;
 ```
 
 ---
@@ -478,8 +437,8 @@ Platforms don't agree on what a "thread" is:
 - **Email**: Threads fork on subject change
 - **Slack**: Threads branch from any message
 
-Messages form a graph via `predecessorId` references. Each behavior's
-`deriveThread` walks the graph according to platform rules.
+Messages form a graph via `predecessorId` references. The plugin decides how
+to group those messages and which ones a viewer can read.
 
 ### Message Types
 
@@ -516,58 +475,37 @@ flowchart TB
     M1 --> M2 --> M3
 ```
 
-Thread identity = walking `predecessorId` back to a root.
-
 ### Thread Graph Building
 
-The thread graph is built from three primitives that support both full-fold and
-incremental usage:
+The [graph](server/views/graph.ts) indexes messages by canonical ID and
+records edges from predecessors to replies. `threadNodes` walks from one or
+more roots, visits each node once and sorts the selected messages by time.
+A plugin can filter individual messages during traversal.
 
-```typescript
-interface GraphState {
-  readonly nodes: Map<string, NodeState>;
-  readonly children: Map<string, string[]>;
-}
+LinkedIn groups roots by native conversation ID. Two accounts may have fetched
+different slices of a chat, each starting with a different message. Both slices
+belong to the same conversation. The inbox, thread lookup and `sendMessage`
+use that conversation ID. Message IDs identify nodes within the graph.
 
-// Initialize empty state
-const emptyGraphState = (): GraphState;
+### Who can read a conversation?
 
-// Apply a single event to the graph state (incremental)
-const applyGraphEvent = (state: GraphState, event: StorableEvent): void;
+Suppose Alice, Bob and Carol belong to a LinkedIn group chat. Only Alice's
+session observes a message. The [LinkedIn materializer](plugins/linkedin/behavior.ts)
+shows the message to all three members. Dave cannot find the chat in his
+inbox, open it by ID or learn about its participants through a contact lookup.
+Each member's unread count depends on their own activity.
 
-// Materialize thread graphs from accumulated state
-const materializeThreads = <TScope, TMessage, TAnchor>(
-  scope: TScope,
-  state: GraphState,
-): Map<ThreadId, ThreadGraph<TScope, TMessage, TAnchor>>;
+The initial anchor supplies a participant list. A newer explicit
+`ConversationParticipantsObserved` snapshot can change membership even when
+there are no new messages. Old anchors cannot undo that change. Following
+[LinkedIn's group chat history rules](https://www.linkedin.com/help/linkedin/answer/a566306),
+a new member sees earlier messages. Once the latest snapshot excludes a
+viewer, the plugin hides the whole conversation from that viewer.
 
-// Convenience: full-fold from events (init + fold + materialize)
-function buildThreadGraphs<TScope, TMessage, TAnchor>(
-  scope: TScope,
-  events: readonly StorableEvent[],
-): Map<ThreadId, ThreadGraph<TScope, TMessage, TAnchor>>;
-```
-
-```typescript
-interface ThreadGraph<
-  TScope extends string = string,
-  TMessage extends GraphMessage = GraphMessage,
-  TAnchor = unknown,
-> {
-  readonly id: ThreadId;
-  readonly scope: TScope;
-  readonly anchor: TAnchor;
-  readonly nodes: readonly GraphNode<TMessage>[];
-  readonly lastActivity: string;
-}
-```
-
-Plugin behaviors include `GraphState` in their plugin-wide state and call
-`applyGraphEvent` from their `applyEvent` reducer. Materialization calls
-`materializeThreads` on the accumulated graph state—no re-fold needed.
-
-The scope parameter ensures returned `ThreadGraph` instances are typed with the
-correct scope, providing compile-time safety.
+Membership is only as current as the last observed roster. A `since` filter
+narrows the messages after the membership check, preserving the context needed
+to decide visibility. Another platform could instead check membership at the
+time of each message if its events record that history.
 
 ---
 
@@ -706,208 +644,29 @@ yield *
 The curried pattern ensures type-level enforcement: every effect must accept
 `ExecuteOptions` first.
 
-### ActionsRecord: Constrained Actions
+### PlatformBehavior and PlatformDefinition
 
-Platform actions are constrained to only contain `PlatformMethod` types. Actions
-are **intentional acts** the sockpuppet performs (send a message, request a
-connection) — like a human clicking "Send." Each action observes the result of
-what it did and emits events recording the consequences (e.g., `MessageSent`,
-`ConnectionRequestSent`). Observation logic (sync inbox, check auth) belongs in
-the plugin's background sync fiber, not in the actions interface.
+A plugin declares its event, state, account and view types together as
+[`PlatformTypes`](server/platforms/mod.ts). Its definition pairs the platform
+scope and identity namespace with schemas and a behavior.
 
-```typescript
-type ActionsRecord = Record<
-  string,
-  PlatformMethod<readonly unknown[], unknown, unknown>
->;
+- `emptyState()` creates the platform state without choosing a viewer.
+- `applyEvent(state, event)` updates shared facts and any account-specific
+  facts carried by the event.
+- `materializeInbox(state, viewerId, since?)` and
+  `materializeThread(state, viewerId, threadId, since?)` apply the plugin's
+  visibility rules.
+- `materializeContact(state, viewerId, participantId)` distinguishes the
+  person looking from the person being looked up.
+- `materializeBrowsers(state, account, running)` uses the account's bindings
+  and the set of running browser configurations.
 
-interface LinkedInActions extends ActionsRecord {
-  readonly sendMessage: PlatformMethod<
-    [ThreadId, string],
-    MessageSentResult,
-    SendMessageError
-  >;
-  readonly sendConnectionRequest: PlatformMethod<
-    [ParticipantId<"linkedin">, string?],
-    ConnectionResult,
-    ConnectionError
-  >;
-}
-```
+### PlatformService
 
-TypeScript enforces that all properties in `LinkedInActions` are valid
-`PlatformMethod` types.
-
-### PlatformBehavior: Incremental State + Pure Materialization
-
-Platform behaviors define how events fold into state and how state materializes
-into views. Two scope parameters:
-
-- **TScope**: The `scope` field on events (e.g., `"linkedin"` or
-  `"linkedindojo"`)
-- **TIdentity**: The identity namespace for ParticipantIds (e.g., `"linkedin"`)
-
-For production platforms, these are the same. For dojo, they differ.
-
-```typescript
-interface PlatformBehavior<
-  TScope extends string,
-  TIdentity extends string,
-  TEvent extends StorableEvent & { scope: TScope },
-  TAnchor,
-  TThread extends BaseThreadView<TAnchor>,
-  TInbox extends BaseInboxView<unknown>,
-  TAccount extends BaseAccount<TIdentity>,
-  TBrowser extends BaseBoundBrowser,
-  TContact extends BaseContact<TIdentity>,
-  TPluginState,
-> {
-  readonly scope: TScope;
-  readonly identity: TIdentity;
-
-  // ── State management ──────────────────────────────────────────────────
-  /** Create an empty plugin-wide state. */
-  readonly emptyState: () => TPluginState;
-
-  /** Apply a single event to the plugin state. Mutates in place. */
-  readonly applyEvent: (state: TPluginState, event: TEvent) => void;
-
-  // ── View materialization (pure projections from accumulated state) ────
-  readonly materializeInbox: (
-    state: TPluginState,
-    participantId: ParticipantId<TIdentity>,
-  ) => TInbox;
-
-  readonly materializeThread: (
-    state: TPluginState,
-    threadId: ThreadId,
-  ) => TThread | undefined;
-
-  readonly materializeBrowsers: (
-    state: TPluginState,
-    account: TAccount,
-    runningConfigIds: ReadonlySet<BrowserConfigId>,
-  ) => readonly TBrowser[];
-
-  readonly materializeContact?: (
-    state: TPluginState,
-    participantId: ParticipantId<TIdentity>,
-  ) => TContact | undefined;
-}
-```
-
-**`TPluginState` is fully opaque to the framework.** The runtime wires
-`emptyState`, `applyEvent`, and `materialize*` through the PubSub/Ref machinery
-but never inspects or constrains what `TPluginState` contains. Each plugin
-decides its own state schema, its own reducer logic, and its own materialization
-strategy. LinkedIn can track invitation counters and connection degrees; Reddit
-can track ban status and karma; X can track suspension and read/write
-capabilities. The only shared piece is `GraphState` from `graph.ts`, which
-plugins can include in their state for thread graph tracking — but even this is
-optional.
-
-**Plugin state is plugin-wide, not per-account.** The thread graph, contact
-info, browser statuses, and all counters are accumulated across all events for
-the scope. Account-specific views (inbox, thread) are projected from the shared
-state by passing a `participantId` to the materialize function.
-
-**`applyEvent` is the existing derivation logic, factored out.** Each platform's
-`for (const event of events)` loops from the old `deriveInbox`,
-`deriveBrowsers`, `deriveContact` are merged into a single reducer. The
-`materialize*` functions are the post-loop formatting code, reading from
-accumulated state instead of re-folding events.
-
-**Full-fold derivation for one-off use** (API layer, tests) is a utility:
-
-```typescript
-const deriveFromEvents = <TPluginState, TEvent>(
-  behavior: {
-    emptyState: () => TPluginState;
-    applyEvent: (s: TPluginState, e: TEvent) => void;
-  },
-  events: readonly TEvent[],
-): TPluginState => {
-  const state = behavior.emptyState();
-  for (const event of events) behavior.applyEvent(state, event);
-  return state;
-};
-```
-
-**Usage:**
-
-| Platform     | TScope           | TIdentity    | Notes                                     |
-| ------------ | ---------------- | ------------ | ----------------------------------------- |
-| LinkedIn     | `"linkedin"`     | `"linkedin"` | Same (production)                         |
-| X            | `"x"`            | `"x"`        | Same (production)                         |
-| linkedindojo | `"linkedindojo"` | `"linkedin"` | Different (dojo shares LinkedIn identity) |
-
-### PlatformDefinition: Schema + Behavior
-
-Registration unit for a platform. Contains only schemas and behavior—no actions:
-
-```typescript
-interface PlatformDefinition<
-  TScope extends string,
-  TIdentity extends string,
-  TEvent extends StorableEvent & { scope: TScope },
-  TAnchor,
-  TThread extends BaseThreadView<TAnchor>,
-  TInbox extends BaseInboxView<unknown>,
-  TAccount extends BaseAccount<TIdentity>,
-  TBrowser extends BaseBoundBrowser,
-  TContact extends BaseContact<TIdentity>,
-  TPluginState,
-> {
-  readonly scope: TScope;
-  readonly identity: TIdentity;
-  readonly eventSchema: z.ZodType<TEvent>;
-  readonly anchorSchema: z.ZodType<TAnchor>;
-  readonly behavior: PlatformBehavior<
-    TScope,
-    TIdentity,
-    TEvent,
-    TAnchor,
-    TThread,
-    TInbox,
-    TAccount,
-    TBrowser,
-    TContact,
-    TPluginState
-  >;
-}
-```
-
-### PlatformService: What Sockpuppets Use
-
-Each platform exports its own service factory. Actions are created in the
-service layer, not the definition:
-
-```typescript
-interface PlatformService<
-  TScope extends string,
-  TIdentity extends string,
-  TActions extends ActionsRecord,
-  TInbox extends BaseInboxView<unknown>,
-  TThread extends BaseThreadView<unknown>,
-  TBrowser extends BaseBoundBrowser,
-  TContact extends BaseContact<TIdentity>,
-> {
-  readonly scope: TScope;
-  readonly identity: TIdentity;
-  readonly participantId: ParticipantId<TIdentity>;
-
-  // Derived views
-  readonly inbox: Effect.Effect<TInbox>;
-  readonly thread: (id: ThreadId) => Effect.Effect<Option<TThread>>;
-  readonly browsers: Effect.Effect<readonly TBrowser[]>;
-  readonly contact: (
-    id: ParticipantId<TIdentity>,
-  ) => Effect.Effect<Option<TContact>>;
-
-  // Platform-specific actions
-  readonly actions: TActions;
-}
-```
+The account service binds the viewer once. A sockpuppet calls
+`platform.thread(id)` and `platform.contact(id)` without supplying a viewer.
+The plugin's actions capture the same account and its browser and write
+dependencies when the service is built.
 
 ---
 
@@ -937,6 +696,7 @@ graph TB
     end
 
     subgraph "Layer 4: Platform"
+        PS[Platform State]
         PL[Platform Service]
         JN[Journal]
         BR[Briefing]
@@ -953,7 +713,9 @@ graph TB
     PL -->|"actions emit events"| INJ
     INJ --> ES
     ES -->|"subscribe stream"| PR
-    PL -->|"subscribe + fold into Ref"| PR
+    PR -->|"fold once per runtime"| PS
+    PL -->|"bind viewer"| PS
+    API -->|"bind viewer"| PS
     PL --> BP
     JN --> INJ
     JN --> PR
@@ -989,49 +751,17 @@ class Database extends Context.Tag("Database")<Database, DatabaseService>() {}
 
 ### EventStore
 
-Append-only log with reactive subscriptions, validates base shape only. Provided
-as an Effect service via `Context.Tag`:
+The [store](server/store/types.ts) appends events in order. After fetching
+a scope, a reader calls `subscribe(scope, lastEventId)` to receive everything
+appended after its last event, including writes during startup. A subscription
+without a cursor starts at the beginning. A message's creation time can
+predate the last append, so timestamps are only used for time filters.
 
-```typescript
-type EventQuery =
-  | { readonly tag: "all" }
-  | { readonly tag: "byScope"; readonly scope: Scope; readonly since?: string }
-  | { readonly tag: "byCorrelation"; readonly correlationId: CorrelationId };
-
-interface EventStoreService {
-  /** Append events atomically (deduplicated by eventId). */
-  readonly append: (
-    events: readonly StorableEvent[],
-  ) => Effect.Effect<void, EventStoreError>;
-
-  /** One-shot query (for startup hydration and API reads). */
-  readonly fetch: (
-    query?: EventQuery,
-  ) => Effect.Effect<readonly StorableEvent[], EventStoreError>;
-
-  /** Scope-filtered stream of new events. How the stream is produced is
-   *  an implementation detail: in-memory stores push on append via PubSub,
-   *  Postgres stores poll internally on a short interval. */
-  readonly subscribe: (
-    scope: Scope,
-    since?: string,
-  ) => Stream.Stream<readonly StorableEvent[], EventStoreError>;
-}
-
-class EventStoreTag
-  extends Context.Tag("EventStore")<EventStoreTag, EventStoreService>() {}
-```
-
-Implementations (Postgres, in-memory) provide `EventStoreService` via
-`Layer.succeed(EventStoreTag, ...)` or `Layer.effect(EventStoreTag, ...)`.
-Consumers declare `EventStoreTag` as a dependency rather than accepting a raw
-EventStore as a config field.
-
-| Backend            | `subscribe` strategy                                                                                         |
-| ------------------ | ------------------------------------------------------------------------------------------------------------ |
-| In-memory          | `append` pushes to an internal `PubSub`. `subscribe` reads with scope filter. Zero latency.                  |
-| Postgres           | Background fiber polls `WHERE scope = $1 AND ts > $2` on a short interval. Yields chunks via `Stream.async`. |
-| Future reactive DB | Native change stream, wrapped as `Stream`.                                                                   |
+- The [in-memory store](server/store/memory.ts) tracks the current log length
+  in a `SubscriptionRef`. Each subscriber reads forward from its own position.
+- [PostgreSQL](server/store/postgres.ts) assigns positions under a transaction
+  advisory lock. Local commits wake subscribers. Polling picks up writes from
+  other processes.
 
 ### ConfigStore
 
@@ -1104,29 +834,15 @@ directly.
 
 ## Layer 2: API and Event Bus
 
-The **Hono HTTP API** provides external access to the event bus and control
-plane. It validates incoming event payloads against the platform's registered
-schema, then delegates to the scope's Injector. Most events originate from
-platform actions (CDP automation), but the API allows external submission for
-tooling, testing, and integration.
+The [HTTP API](api/src/context.ts) binds each plugin to its live state and
+account store. For a view request it resolves the account and uses the same
+materializers as the worker. An unknown account or invisible thread returns
+`404`. A failed read returns an error.
 
-```typescript
-// POST /events — submit a single event
-// 1. Extract scope from payload
-// 2. Look up platform schema from registry
-// 3. Validate against schema
-// 4. Inject into event store via scope's Injector
-
-// GET /events — paginated read with scope/since/correlation filters
-// GET /views/:platform/accounts — list accounts
-// GET /views/:platform/accounts/:id/inbox — derive inbox view
-// GET /configs — browser config CRUD
-// GET /openapi.json — auto-generated OpenAPI spec
-```
-
-The API also serves derived views (inbox, threads, browsers, contacts) by
-querying the Projection layer and running the platform behavior's pure
-derivation functions.
+**Trust boundary.** These rules model what each account sees. The API has no
+caller authentication. A caller can select another account, submit events or
+read the deployment-wide raw log. Keep the API inside the deployment's trust
+boundary.
 
 ---
 
@@ -1142,393 +858,56 @@ flowchart LR
     PR --> READ[Readers]
 ```
 
-### Injection (validated writes)
+### Injection and projection
 
-The sole write gateway. Validates via Zod and persists to the EventStore:
+[`makeInjector`](server/projections/injector.ts) validates submissions from
+actions, background observation and HTTP against the plugin's schema. Events
+that describe an account's own actions or session use `accountFields`. The
+worker supplies the bound account ID. HTTP checks that the submitted account
+exists. Shared observations such as group chat messages and participant
+lists can stand on their own.
 
-```typescript
-interface Injection<TEvent extends StorableEvent> {
-  readonly scope: Scope;
-  readonly append: (event: TEvent) => Effect.Effect<void, InjectionError>;
-  readonly appendBatch: (
-    events: readonly TEvent[],
-  ) => Effect.Effect<void, InjectionError>;
-}
-```
-
-### Projection (validated reads + reactive stream)
-
-Scope-filtered, Zod-validated reads from the store:
-
-```typescript
-interface Projection<TEvent extends StorableEvent> {
-  readonly scope: Scope;
-
-  /** One-shot query (for startup hydration and API reads). */
-  readonly query: (
-    since?: string,
-  ) => Effect.Effect<readonly TEvent[], EventStoreError>;
-
-  /** Reactive stream of validated events (for background state fiber). */
-  readonly subscribe: (
-    since?: string,
-  ) => Stream.Stream<readonly TEvent[], EventStoreError>;
-}
-```
-
-Projection validates events on read via Zod. Invalid events (from older schema
-versions) are filtered out with warnings, not crashes. This is the **read-time
-Zod boundary** that handles schema evolution, distinct from the write-time
-validation in Injection.
-
-`query()` is a one-shot read for startup hydration and API requests.
-`subscribe()` wraps the EventStore's reactive `subscribe` stream with the same
-Zod validation. The platform layer uses `query()` to hydrate initial state, then
-`subscribe()` in a background fiber to keep the state current.
+[`makeProjection`](server/projections/projection.ts) reads one scope. It
+validates both replay and subscription batches, logging and skipping records
+that fail the schema. The platform layer owns both helpers.
 
 ---
 
 ## Layer 4: Platform Service
 
-Each platform exports a typed Context.Tag and an actions factory. The generic
-`makePlatformService` handles derivation; platforms provide their actions.
+### One state per platform per runtime
 
-### Platform Context Tags
+[`definePlatform`](server/platforms/service.ts) creates a `State` service and
+a `stateLayer` for the plugin. The runtime provides this layer once. Startup
+replays stored events into an empty state and starts one subscription after
+the last event. A separate API process maintains its own copy from the same
+log. Neither process waits for a fresh browser observation before serving views.
 
-Each platform defines its own typed Context.Tag for type-safe access:
+If the live reducer throws, it may have partially updated state. The layer
+logs the failure, stops serving views for that platform and retries a full
+replay with backoff. Worker reads wait for a successful rebuild and can be
+interrupted on shutdown. HTTP reads return 503 if still waiting after two
+seconds. A persistent failure keeps workers waiting until the cause is fixed.
 
-```typescript
-// plugins/linkedin/service.ts
+### Binding an account
 
-// Type alias for the fully-typed service
-export type LinkedInService = PlatformService<
-  "linkedin",
-  "linkedin",
-  LinkedInActions,
-  LinkedInInbox,
-  LinkedInThread,
-  LinkedInBrowser,
-  LinkedInContact
->;
+[`makePlatformLayer`](server/runtime/sockpuppet/platform-runtime.ts) gets the
+shared state and binds `state.views(account)` and `state.injectorFor(account)`.
+It passes the account, browser pool and writer to the plugin's action factory
+and optional sync fiber. Only the account's platform service reaches the
+sockpuppet.
 
-// Typed context tag - sockpuppets yield this for type-safe access
-export class LinkedInPlatform extends Context.Tag("linkedin/Platform")<
-  LinkedInPlatform,
-  LinkedInService
->() {}
-```
+The [reference worker](agents/src/browser-layer.ts) starts each browser on
+first use and releases its sessions on exit. Each additional browser can
+incur a Browserbase charge. The first binding is the initial default.
+Calling `yield* platform.preferBrowser(mobileId)` changes the default for
+future actions and the next sync cycle on that service instance. In-flight
+work keeps its session. Call `yield* platform.preferBrowser()` to reset.
+An action's `preferConfigId` overrides the default for that call alone.
+Only browsers bound to the account can be selected.
 
-### Actions Factory
-
-Each platform defines an actions factory that creates curried `PlatformMethod`
-implementations. Actions are things the sockpuppet **does** — intentional acts
-like sending messages or connection requests:
-
-```typescript
-// plugins/linkedin/service.ts
-
-export interface LinkedInActions {
-  readonly sendMessage: PlatformMethod<
-    [threadId: ThreadId, content: string],
-    MessageSentResult,
-    SendMessageError
-  >;
-  readonly sendConnectionRequest: PlatformMethod<
-    [targetId: string, note?: string],
-    ConnectionRequestResult,
-    ConnectionError
-  >;
-}
-
-export const makeLinkedInActions = (
-  pool: BrowserPoolService,
-  account: LinkedInAccount,
-): LinkedInActions => ({
-  sendMessage: (options) => (threadId, content) =>
-    Effect.gen(function* () {
-      const configId = options?.preferConfigId ?? selectBrowser(account);
-      const session = yield* pool.getSession(configId);
-      // Connect to session.cdpUrl with Playwright/Puppeteer/raw CDP
-      // ... perform sendMessage automation
-      return { success: true };
-    }),
-
-  sendConnectionRequest: (options) => (targetId, note) =>
-    Effect.gen(function* () {
-      const configId = options?.preferConfigId ?? selectBrowser(account);
-      const session = yield* pool.getSession(configId);
-      // Connect to session.cdpUrl and send connection request
-      return { sent: true };
-    }),
-});
-```
-
-Observation logic (inbox sync, auth checks) is not part of the actions interface
-— see [Background Sync](#background-sync).
-
-### Platform Layer Factory
-
-The `makePlatformLayer` function wires reactive state via two background fibers:
-a **projection fiber** that folds events into state, and an optional **sync
-fiber** that observes the platform and emits events. It is generic over the
-context tag with a tight constraint linking the tag's service type to the exact
-`PlatformService` parameters:
-
-```typescript
-// runtime/sockpuppet/platform-runtime.ts
-
-export function makePlatformLayer<
-  TScope extends Scope,
-  TIdentity extends string,
-  // ... other type parameters
-  TTag extends Context.Tag<
-    any,
-    PlatformService<TScope, TIdentity, TActions, TInbox, TThread, TBrowser, TContact>
-  >,
-  RExtra = never,
->(
-  tag: TTag,
-  injectionTag: Context.Tag<any, Injector<TEvent>>,
-  projectionTag: Context.Tag<any, Projection<TEvent>>,
-  config: {
-    readonly platform: PlatformDefinition<...>;
-    readonly account: TAccount;
-    readonly actions: TActions;
-    /** Plugin-defined background sync. Observes the platform via CDP and
-     *  emits events through injection. Optional — test plugins may omit. */
-    readonly sync?: Effect.Effect<never, never, Injector<TEvent> | BrowserPool | RExtra>;
-  },
-): Layer.Layer<
-  Context.Tag.Identifier<TTag> | Injector<TEvent> | Projection<TEvent>,
-  EventStoreError,
-  EventStoreTag | BrowserPool | RExtra
-> {
-  // Create injection/projection layers internally
-  const injectionLayer = makeInjectionLayer(injectionTag, platform.scope, platform.eventSchema);
-  const projectionLayer = makeProjectionLayer(projectionTag, platform.scope, platform.eventSchema);
-
-  const serviceLayer = Layer.scoped(tag, Effect.gen(function* () {
-    const behavior = platform.behavior;
-    const projection = yield* projectionTag;
-
-    // 1. Hydrate: full fold from existing events
-    const events = yield* projection.query();
-    const state = behavior.emptyState();
-    for (const event of events) behavior.applyEvent(state, event);
-    const stateRef = yield* Ref.make(state);
-
-    // 2. Projection fiber: folds new events into state
-    const lastTimestamp = events.length > 0
-      ? events[events.length - 1].timestamp
-      : undefined;
-
-    yield* projection.subscribe(lastTimestamp).pipe(
-      Stream.runForEach((chunk) =>
-        Ref.update(stateRef, (s) => {
-          for (const event of chunk) behavior.applyEvent(s, event);
-          return s;
-        })
-      ),
-      Effect.forkScoped,
-    );
-
-    // 3. Sync fiber: plugin-defined observation loop (if provided)
-    if (config.sync) {
-      yield* Effect.forkScoped(config.sync);
-    }
-
-    // 4. Service: reads from ref + materializes (pure, no IO)
-    return {
-      scope: platform.scope,
-      identity: platform.identity,
-      participantId: account.id,
-
-      inbox: Effect.map(Ref.get(stateRef), (s) =>
-        behavior.materializeInbox(s, account.id)),
-
-      thread: (threadId) => Effect.map(Ref.get(stateRef), (s) =>
-        Option.fromNullable(behavior.materializeThread(s, threadId))),
-
-      browsers: Effect.gen(function* () {
-        const s = yield* Ref.get(stateRef);
-        const runningIds = yield* getRunningConfigIds;
-        return behavior.materializeBrowsers(s, account, runningIds);
-      }),
-
-      contact: (participantId) => Effect.map(Ref.get(stateRef), (s) =>
-        Option.fromNullable(behavior.materializeContact?.(s, participantId))),
-
-      actions,
-    };
-  }));
-
-  // Use provideMerge to both satisfy internal dependencies AND export the
-  // injection/projection tags for consumers (e.g., actions that need injector)
-  return serviceLayer.pipe(
-    Layer.provideMerge(injectionLayer),
-    Layer.provideMerge(projectionLayer),
-  );
-}
-```
-
-Key type design:
-
-- `TScope extends Scope` ensures alignment with `StorableEvent.scope`
-- The `TTag` constraint links to exact `PlatformService` type parameters
-- Injection and projection layers are created internally using the platform's
-  scope and eventSchema — callers only need to provide `EventStoreTag` and
-  `BrowserPool`
-- `Layer.provideMerge` both satisfies internal dependencies AND exports the
-  injection/projection tags, so actions can access the injector when executed
-- `Context.Tag.Identifier<TTag>` extracts the identifier from
-  `typeof LinkedInPlatform`
-- Both fibers are scoped to the layer's lifetime — when the layer is released
-  (sockpuppet exits), fibers are interrupted automatically
-- `config.sync` is optional — test plugins (e.g., messageboard) can omit it
-- `RExtra` defaults to `never` (no extra dependencies). This is the escape hatch
-  for **observation deduplication**: when public state should be observed once
-  and shared across all participants. On LinkedIn, public posts visible to every
-  account are scraped once by a shared observer; each sockpuppet's sync fiber
-  depends on the shared infra layer (`LinkedInInfra`) to avoid redundant
-  scraping and can read shared derived state directly. On fully public platforms
-  (message boards, forums), the shared observer handles all observation — each
-  sockpuppet's sync fiber becomes trivial or empty, just reading from a shared
-  `Ref` that the infra layer maintains. The requirement propagates to the
-  layer's `R` type, so the caller provides it — same pattern as action
-  requirements.
-
-### Background Sync
-
-Each plugin defines its own sync logic — an `Effect` that periodically observes
-the platform via CDP and emits events through injection. This is how the
-platform layer keeps its state current without the sockpuppet explicitly
-requesting it.
-
-The sync effect is defined inline by the plugin when constructing the
-`makePlatformLayer` config. It is not part of the actions interface — it is
-internal to the platform layer and invisible to the sockpuppet.
-
-```typescript
-// plugins/linkedin/sync.ts
-
-export const makeLinkedInSync = (
-  pool: BrowserPoolService,
-  account: LinkedInAccount,
-) =>
-  Effect.gen(function* () {
-    const injection = yield* LinkedInInjection;
-
-    yield* Effect.repeat(
-      Effect.gen(function* () {
-        // 1. Get a CDP session
-        const configId = account.browserBindings[0]?.configId;
-        if (!configId) return;
-        const session = yield* pool.getSession(configId);
-
-        // 2. Connect to browser, scrape inbox via CDP
-        // ... navigate to messaging, extract conversations ...
-
-        // 3. Emit observation events
-        yield* injection.append(anchorMessageEvent);
-
-        // 4. Check auth status from cookies
-        // ... extract li_at cookie, emit AuthObserved event ...
-      }).pipe(
-        Effect.catchAll((err) => Effect.log(`Sync failed: ${err}`)),
-      ),
-      Schedule.spaced("2 minutes").pipe(
-        Schedule.jittered, // ±20% jitter
-      ),
-    );
-  });
-```
-
-The sync effect is passed to `makePlatformLayer`:
-
-```typescript
-const sync = makeLinkedInSync(pool, account);
-
-const platformLayer = makePlatformLayer(
-  LinkedInPlatform,
-  LinkedInInjection,
-  LinkedInProjection,
-  { platform: linkedInPlatform, account, actions, sync },
-);
-```
-
-**Why the plugin owns sync logic:**
-
-- Each platform has different observation needs (LinkedIn scrapes the messaging
-  page; X might poll a timeline API; Reddit might check a modqueue)
-- Schedules differ per platform (LinkedIn rate-limits aggressively; others may
-  allow faster polling)
-- Error handling and backoff are platform-specific
-- The core `makePlatformLayer` stays generic — it just forks whatever the plugin
-  gives it
-
-**The data flow with sync:**
-
-```
-Sync Fiber → CDP → Injection → EventStore
-                                     ↓
-                      Projection Fiber → Ref<PluginState>
-                                              ↓
-                                      Sockpuppet reads views
-```
-
-The sync fiber and the projection fiber are independent. The sync fiber emits
-events; the projection fiber folds them. No cycle — the sync fiber never reads
-from the projection.
-
-### Usage in Sockpuppets
-
-Sockpuppets use the platform-specific tag for type-safe access. Reading a view
-returns the latest state the projection has applied.
-
-```typescript
-const linkedInBot = Effect.gen(function* () {
-  const platform = yield* LinkedInPlatform;
-  const journal = yield* Journal;
-
-  // Inbox is already populated by the background sync fiber
-  const inbox = yield* platform.inbox;
-
-  // TypeScript knows platform.actions.sendMessage exists and its signature
-  yield* platform.actions.sendMessage()(threadId, "Hello!");
-});
-```
-
-### Creating a Platform Layer
-
-```typescript
-// When running a sockpuppet
-const actions = makeLinkedInActions(browserPool, account);
-const sync = makeLinkedInSync(browserPool, account);
-
-const platformLayer = makePlatformLayer(
-  LinkedInPlatform,
-  LinkedInInjection,
-  LinkedInProjection,
-  {
-    platform: linkedInPlatform,
-    account,
-    actions,
-    sync, // optional — omit for test plugins
-  },
-);
-
-const journalLayer = makeJournalLayer(account.id);
-const briefingLayer = makeBriefingLayer(config.agentId);
-
-// All layers create their own injection/projection internally.
-// Only EventStoreTag and BrowserPool need to be provided.
-const layer = Layer.mergeAll(platformLayer, journalLayer, briefingLayer).pipe(
-  Layer.provide(eventStoreLayer),
-  Layer.provide(browserPoolLayer),
-);
-
-await Effect.runPromise(Effect.provide(linkedInBot, layer));
-```
+A LinkedIn sync fiber observes that account's inbox and session. It can report membership changes independently
+of new messages. A plugin fed entirely through HTTP can omit sync.
 
 ### Journal
 
@@ -1970,9 +1349,10 @@ plugins/                         # Platform plugins
 ├── linkedin/
 │   ├── mod.ts                   # Platform definition export
 │   ├── schemas.ts               # Event schemas
-│   ├── state.ts                 # Plugin state type, emptyState, applyEvent
-│   ├── behavior.ts              # materialize* functions, behavior export
-│   ├── actions.ts               # Platform actions (sendMessage, etc.)
+│   ├── state.ts                 # Shared graph and account-specific state
+│   ├── behavior.ts              # applyEvent and materialize* functions
+│   ├── service.ts               # Platform actions (sendMessage, etc.)
+│   ├── sync.ts                  # Observe conversations and account status
 │   ├── contact.ts               # LinkedInContact type
 │   └── account.ts               # LinkedInAccount, store
 ├── x/
@@ -1992,11 +1372,11 @@ server/
 └── runtime/                     # Journal, platform layer factories
 
 api/src/
-├── context.ts                   # Server context (stores, registry, projections)
+├── context.ts                   # Stores and bound platform services
 ├── schemas.ts                   # Shared Zod schemas for OpenAPI
 ├── bus.ts                       # Event validation + injection
 ├── server.ts                    # Hono app, middleware, OpenAPI spec
-├── main.ts                      # Entry point (Deno.serve)
+├── main.ts                      # Entry point (Bun.serve)
 └── routes/
     ├── events.ts                # POST /events, GET /events
     ├── views.ts                 # Derived views (inbox, threads, browsers, contacts)
@@ -2007,7 +1387,7 @@ brief/
 ├── context.ts                   # Server context (shared event store + BriefingService)
 ├── schemas.ts                   # Wire-format Zod schemas for OpenAPI
 ├── server.ts                    # Hono app, middleware, OpenAPI spec
-├── main.ts                      # Entry point (Deno.serve)
+├── main.ts                      # Entry point (Bun.serve)
 └── routes/
     ├── conversations.ts         # Create, list, get, end conversations
     └── messages.ts              # Send and list messages
@@ -2017,19 +1397,20 @@ brief/
 
 ## Dependency Matrix
 
-| Layer | Service       | Depends On                  | Responsibility                                                                           |
-| ----- | ------------- | --------------------------- | ---------------------------------------------------------------------------------------- |
-| 0     | `Database`    | —                           | Raw SQL access                                                                           |
-| 0     | `EventStore`  | Database                    | Append-only event log (Effect service)                                                   |
-| 0     | `ConfigStore` | Database                    | Browser configs                                                                          |
-| 1     | `BrowserPool` | ConfigStore                 | Launch browsers, return CDP URLs                                                         |
-| 2     | `API`         | Injection, Projection       | HTTP event bus + control plane                                                           |
-| 3     | `Injection`   | EventStore                  | Validated writes                                                                         |
-| 3     | `Projection`  | EventStore                  | Validated reads                                                                          |
-| 4     | `Platform`    | EventStore, BrowserPool     | State fold + materialization + actions (creates injection/projection internally)         |
-| 4     | `Journal`     | EventStore                  | Sockpuppet decision log (creates injection/projection internally, per-participant scope) |
-| 4     | `Briefing`    | EventStore                  | Agent-to-agent structured conversations (creates injection/projection internally)        |
-| 5     | `Sockpuppet`  | Platform, Journal, Briefing | Human-like agent                                                                         |
+| Layer | Service        | Depends On                  | Responsibility                                                                           |
+| ----- | -------------- | --------------------------- | ---------------------------------------------------------------------------------------- |
+| 0     | `Database`     | —                           | Raw SQL access                                                                           |
+| 0     | `EventStore`   | Database                    | Append-only event log (Effect service)                                                   |
+| 0     | `ConfigStore`  | Database                    | Browser configs                                                                          |
+| 1     | `BrowserPool`  | ConfigStore                 | Launch browsers, return CDP URLs                                                         |
+| 2     | `API`          | Platform state, stores      | HTTP event bus, account views and control plane                                          |
+| 3     | `Injection`    | EventStore                  | Validated writes                                                                         |
+| 3     | `Projection`   | EventStore                  | Validated reads                                                                          |
+| 4     | Platform state | EventStore                  | One replay and subscription per platform per runtime                                     |
+| 4     | `Platform`     | Platform state, BrowserPool | Account views, actions and optional background observation                               |
+| 4     | `Journal`      | EventStore                  | Sockpuppet decision log (creates injection/projection internally, per-participant scope) |
+| 4     | `Briefing`     | EventStore                  | Agent-to-agent structured conversations (creates injection/projection internally)        |
+| 5     | `Sockpuppet`   | Platform, Journal, Briefing | Human-like agent                                                                         |
 
 ---
 
@@ -2085,19 +1466,13 @@ that all actions accept `ExecuteOptions`. No forgetting the parameter.
 
 ### Why Actions Live in `actions` Property
 
-The constraint `TActions extends ActionsRecord` ensures all properties are valid
-`PlatformMethod` types. TypeScript enforces the shape at definition time.
+The plugin supplies the action types. Keeping them under `platform.actions`
+makes operations with external effects easy to distinguish from view reads.
 
-### Why TScope and TIdentity Are Separate
+### Why Event Scope and Identity Are Separate
 
-`PlatformBehavior` has two scope parameters:
-
-- **TScope**: The `scope` field on events (e.g., `"linkedin"`, `"linkedindojo"`)
-- **TIdentity**: The scope for `ParticipantId` types (e.g., `"linkedin"`)
-
-For production platforms, these are identical (`"linkedin"` / `"linkedin"`). For
-dojo (training environment), they differ: events use `"linkedindojo"` scope but
-share `"linkedin"` identity for ParticipantIds.
-
-This separation allows dojo to reuse the same participant identity system while
-keeping its events distinct in the store.
+The event scope selects a log. The identity namespace determines which
+participant IDs the platform accepts. LinkedIn and Dojo use separate event
+scopes (`linkedin` and `linkedindojo`) while both use `linkedin` participant
+IDs. Each plugin defines its own schemas, state, reducer and views. Plugins
+can use the server's graph primitives without importing each other's code.
