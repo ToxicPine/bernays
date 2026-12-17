@@ -116,6 +116,15 @@ const getAccountRoute = createRoute({
   },
 });
 
+const unavailable = {
+  content: { "application/json": { schema: ErrorSchema } },
+  description: "Platform views are rebuilding",
+};
+
+// Keep HTTP requests bounded even if a persistent reducer failure prevents replay.
+const readView = <A>(view: Effect.Effect<A>) =>
+  Effect.runPromise(Effect.timeoutOption(view, "2 seconds"));
+
 const getInboxRoute = createRoute({
   method: "get",
   path: "/{platform}/accounts/{id}/inbox",
@@ -123,6 +132,7 @@ const getInboxRoute = createRoute({
   description: "Derive the inbox view for an account by folding events.",
   request: { params: PlatformAccountParam, query: SinceQuery },
   responses: {
+    503: unavailable,
     200: {
       content: {
         "application/json": { schema: InboxResponseSchema },
@@ -143,6 +153,7 @@ const getThreadRoute = createRoute({
   description: "Derive a thread view by folding events for a specific thread.",
   request: { params: ThreadParam, query: SinceQuery },
   responses: {
+    503: unavailable,
     200: {
       content: {
         "application/json": { schema: ThreadResponseSchema },
@@ -164,6 +175,7 @@ const getBrowsersRoute = createRoute({
     "Derive browser status for an account by folding auth/rate-limit events.",
   request: { params: PlatformAccountParam },
   responses: {
+    503: unavailable,
     200: {
       content: {
         "application/json": { schema: BrowsersResponseSchema },
@@ -184,6 +196,7 @@ const getContactRoute = createRoute({
   description: "Derive contact info for a participant from observed events.",
   request: { params: ContactParam },
   responses: {
+    503: unavailable,
     200: {
       content: {
         "application/json": { schema: ContactResponseSchema },
@@ -201,7 +214,7 @@ const getContactRoute = createRoute({
 // App
 // =============================================================================
 
-export const viewsRoutes = (ctx: ServerContext) => {
+export const viewsRoutes = (ctx: Pick<ServerContext, "platforms">) => {
   const app = new OpenAPIHono();
 
   const loadView = (platform: string, id: string, since?: string) => {
@@ -246,7 +259,9 @@ export const viewsRoutes = (ctx: ServerContext) => {
     const { since } = c.req.valid("query");
     const view = await loadView(platform, id, since);
     if (!view) return c.json({ error: "Account Not Found" }, 404);
-    const inbox = view.inbox();
+    const result = await readView(view.inbox);
+    if (Option.isNone(result)) return c.json({ error: "Platform views are rebuilding" }, 503);
+    const inbox = result.value;
     return c.json(
       InboxResponseSchema.parse({ inbox }),
       200,
@@ -259,7 +274,9 @@ export const viewsRoutes = (ctx: ServerContext) => {
     const { since } = c.req.valid("query");
     const view = await loadView(platform, id, since);
     if (!view) return c.json({ error: "Account Not Found" }, 404);
-    const thread = view.thread(ThreadId(rawThreadId));
+    const result = await readView(view.thread(ThreadId(rawThreadId)));
+    if (Option.isNone(result)) return c.json({ error: "Platform views are rebuilding" }, 503);
+    const thread = result.value;
     if (!thread) {
       return c.json({ error: "Thread Not Found" }, 404);
     }
@@ -274,7 +291,9 @@ export const viewsRoutes = (ctx: ServerContext) => {
     const { platform, id } = c.req.valid("param");
     const view = await loadView(platform, id);
     if (!view) return c.json({ error: "Account Not Found" }, 404);
-    const browsers = view.browsers();
+    const result = await readView(view.browsers());
+    if (Option.isNone(result)) return c.json({ error: "Platform views are rebuilding" }, 503);
+    const browsers = result.value;
     return c.json(
       BrowsersResponseSchema.parse({ browsers }),
       200,
@@ -286,7 +305,9 @@ export const viewsRoutes = (ctx: ServerContext) => {
     const { platform, id, participantId: rawParticipantId } = c.req.valid("param");
     const view = await loadView(platform, id);
     if (!view) return c.json({ error: "Account Not Found" }, 404);
-    const contact = view.contact(rawParticipantId);
+    const result = await readView(view.contact(rawParticipantId));
+    if (Option.isNone(result)) return c.json({ error: "Platform views are rebuilding" }, 503);
+    const contact = result.value;
     if (!contact) {
       return c.json({ error: "Contact Not Found" }, 404);
     }
