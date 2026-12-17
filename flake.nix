@@ -1,4 +1,6 @@
 {
+  description = "[bernays] Development environment";
+
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs/nixos-25.11";
     nixpkgs-unstable.url = "github:nixos/nixpkgs/nixpkgs-unstable";
@@ -26,6 +28,8 @@
           };
 
           bun2nix = inputs'.bun2nix.packages.default;
+          # Use the cached Darwin build to avoid compiling Go under rootless Nix.
+          zipTool = if pkgs.stdenv.isDarwin then unstablePkgs.deterministic-zip else pkgs.deterministic-zip;
           playwrightModule = import ./flake-parts/playwright.nix;
 
         in
@@ -49,12 +53,12 @@
               unstablePkgs.bun
               pkgs.csvlens
               pkgs.jq
-              pkgs.deterministic-zip
+              zipTool
               unstablePkgs.claude-code
             ];
             shellHook = ''
               export ESBUILD=${pkgs.esbuild}/bin/esbuild
-              export ZIP_TOOL=${pkgs.deterministic-zip}/bin/deterministic-zip
+              export ZIP_TOOL=${zipTool}/bin/deterministic-zip
               alias bernays=just
             '';
           });
