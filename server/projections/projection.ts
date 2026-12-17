@@ -3,7 +3,7 @@
 
 import { Context, Effect, Layer, Stream } from "effect";
 import type { z } from "zod";
-import type { Scope } from "$/core/branded.ts";
+import type { EventId, Scope } from "$/core/branded.ts";
 import {
   type EventStoreError,
   EventStoreTag,
@@ -34,7 +34,7 @@ export interface Projection<TEvent extends StorableEvent> {
 
   /** Reactive stream of validated events (for background state fiber). */
   readonly subscribe: (
-    since?: string,
+    after?: EventId,
   ) => Stream.Stream<readonly TEvent[], EventStoreError>;
 }
 
@@ -130,8 +130,8 @@ export const makeProjectionLayer = <TEvent extends StorableEvent>(
             return yield* validateChunk(events, schema, scope);
           }),
 
-        subscribe: (since) =>
-          store.subscribe(scope, since).pipe(
+        subscribe: (after) =>
+          store.subscribe(scope, after).pipe(
             Stream.mapEffect((chunk) => validateChunk(chunk, schema, scope)),
             Stream.filter((chunk) => chunk.length > 0),
           ),

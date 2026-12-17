@@ -318,9 +318,7 @@ const observeAuth = async (
         participantId: account.id,
         status: "challenged",
         challengeType,
-      })).pipe(
-        Effect.catch(() => Effect.void),
-      ),
+      })),
     );
 
     return "challenged";
@@ -339,9 +337,7 @@ const observeAuth = async (
       configId,
       participantId: account.id,
       status,
-    })).pipe(
-      Effect.catch(() => Effect.void),
-    ),
+    })),
   );
 
   return status;
@@ -430,7 +426,6 @@ const observeInbox = async (
         isFirstInThread = false;
         continue;
       }
-      seenMessages.add(messageUrn);
 
       const canonicalId = await messageCanonicalId(conversationId, messageUrn);
 
@@ -467,9 +462,7 @@ const observeInbox = async (
               conversationId,
               participants: participants.map(String),
             },
-          })).pipe(
-            Effect.catch(() => Effect.void),
-          ),
+          })),
         );
       } else {
         // Emit MessageObserved
@@ -484,12 +477,11 @@ const observeInbox = async (
             content,
             threadId: conversationId,
             predecessorId,
-          })).pipe(
-            Effect.catch(() => Effect.void),
-          ),
+          })),
         );
       }
 
+      seenMessages.add(messageUrn);
       lastCanonicalId = canonicalId;
       isFirstInThread = false;
     }
@@ -517,9 +509,7 @@ const observeInbox = async (
       participantId: account.id,
       threadCount,
       syncedAt,
-    })).pipe(
-      Effect.catch(() => Effect.void),
-    ),
+    })),
   );
 
   return { threadCount };
@@ -587,9 +577,7 @@ export const makeLinkedInSync = (
             configId: String(configId),
             participantId: account.id,
             status: "expired",
-          })).pipe(
-            Effect.catch(() => Effect.void),
-          );
+          }));
           return;
         }
 
@@ -622,9 +610,7 @@ export const makeLinkedInSync = (
                 participantId: account.id,
                 status: "authenticated",
                 profileViewingMode,
-              })).pipe(
-                Effect.catch(() => Effect.void),
-              );
+              }));
             }
 
             // 3. Inbox sync

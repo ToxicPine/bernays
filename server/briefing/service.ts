@@ -152,9 +152,7 @@ const makeBriefingServiceImpl = (
     );
 
   const allEvents = (): Effect.Effect<readonly BriefingEvent[]> =>
-    projection.query().pipe(
-      Effect.catch(() => Effect.succeed([] as readonly BriefingEvent[])),
-    );
+    projection.query().pipe(Effect.orDie);
 
   const allViews = (): Effect.Effect<ReadonlyMap<string, BriefingView>> =>
     Effect.map(allEvents(), (events) => deriveBriefings(events, self));

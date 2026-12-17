@@ -47,7 +47,7 @@ const rawBase = (overrides: Record<string, unknown> = {}) => ({
 
 /** Parse a raw event object through LinkedInEventSchema */
 const parse = (raw: Record<string, unknown>): LinkedInEvent =>
-  LinkedInEventSchema.parse(raw);
+  LinkedInEventSchema.parse({ ...raw, accountId: SELF_ID });
 
 /** Create a test account (needs branded types for the account shape) */
 const testAccount: LinkedInAccount = {
@@ -67,18 +67,19 @@ const foldEvents = (events: LinkedInEvent[]): LinkedInPluginState => {
   return state;
 };
 
+const foldAccount = (events: LinkedInEvent[]) => {
+  const account = foldEvents(events).accounts.get(testAccount.id);
+  assert(account);
+  return account;
+};
+
 // =============================================================================
 // Auth Events
 // =============================================================================
 
 test("behavior: emptyState creates valid initial state", () => {
   const state = linkedInBehavior.emptyState();
-  assert.deepEqual(state.graph.nodes.size, 0);
-  assert.deepEqual(state.pendingInvitations.size, 0);
-  assert.deepEqual(state.weeklyInviteTimestamps.length, 0);
-  assert.deepEqual(state.browserStatus.size, 0);
-  assert.deepEqual(state.contacts.size, 0);
-  assert.deepEqual(state.lastSyncedAt, undefined);
+  assert.deepEqual(state.accounts.size, 0);
 });
 
 test("behavior: AuthObserved sets browser auth status", () => {
@@ -90,7 +91,7 @@ test("behavior: AuthObserved sets browser auth status", () => {
     status: "authenticated",
   });
 
-  const state = foldEvents([event]);
+  const state = foldAccount([event]);
   const bs = state.browserStatus.get(BrowserConfigId(CONFIG_ID));
   assert(bs != null);
   assert.deepEqual(bs.authStatus, "authenticated");
@@ -107,7 +108,7 @@ test("behavior: AuthObserved with challenged status sets challengeType", () => {
     challengeType: "phone",
   });
 
-  const state = foldEvents([event]);
+  const state = foldAccount([event]);
   const bs = state.browserStatus.get(BrowserConfigId(CONFIG_ID));
   assert(bs != null);
   assert.deepEqual(bs.authStatus, "challenged");
@@ -132,7 +133,7 @@ test("behavior: AuthObserved clears challengeType when not challenged", () => {
     status: "authenticated",
   });
 
-  const state = foldEvents([challenged, authenticated]);
+  const state = foldAccount([challenged, authenticated]);
   const bs = state.browserStatus.get(BrowserConfigId(CONFIG_ID));
   assert(bs != null);
   assert.deepEqual(bs.authStatus, "authenticated");
@@ -157,7 +158,7 @@ test("behavior: AnchorMessageObserved creates thread and tracks contacts", () =>
     },
   });
 
-  const state = foldEvents([event]);
+  const state = foldAccount([event]);
 
   // Contact tracking — participants stored under branded ParticipantId keys
   const selfContact = state.contacts.get(
@@ -198,7 +199,7 @@ test("behavior: MessageObserved tracks reply directionality", () => {
     content: "Hi back!",
   });
 
-  const state = foldEvents([anchor, reply]);
+  const state = foldAccount([anchor, reply]);
 
   const otherContact = state.contacts.get(
     ParticipantId("linkedin", "other-user"),
@@ -231,7 +232,7 @@ test("behavior: materializeInbox returns threads with metadata", () => {
   assert.deepEqual(Object.keys(inbox.byThreadId).length, 1);
   assert.deepEqual(inbox.pendingInvitations, 0);
   assert.deepEqual(inbox.weeklyInvitesRemaining, 100);
-  assert(inbox.syncedAt != null);
+  assert.equal(inbox.syncedAt, undefined);
 
   // The thread should have 1 unread message (from OTHER, not SELF)
   const meta = inbox.byThreadId[CanonicalId("msg-1")];
@@ -272,6 +273,7 @@ test("behavior: materializeThread returns messages in order", () => {
   // Thread is keyed by root canonicalId, not threadId
   const thread = linkedInBehavior.materializeThread(
     state,
+    testAccount.id,
     ThreadId(CanonicalId("msg-1")),
   );
   assert(thread != null);
@@ -293,7 +295,7 @@ test("behavior: ConnectionRequestSent tracks invitation and weekly count", () =>
     note: "Let's connect!",
   });
 
-  const state = foldEvents([event]);
+  const state = foldAccount([event]);
 
   const inv = state.pendingInvitations.get("target-1");
   assert(inv != null);
@@ -301,7 +303,7 @@ test("behavior: ConnectionRequestSent tracks invitation and weekly count", () =>
   assert.deepEqual(state.weeklyInviteTimestamps.length, 1);
 
   // Contact should be marked as "out"
-  const contact = state.contacts.get("target-1");
+  const contact = state.contacts.get(ParticipantId("linkedin", "target-1"));
   assert(contact != null);
   assert.deepEqual(contact.connectionDegree, "out");
 });
@@ -320,14 +322,14 @@ test("behavior: ConnectionAccepted updates invitation and contact", () => {
     userId: "target-1",
   });
 
-  const state = foldEvents([sent, accepted]);
+  const state = foldAccount([sent, accepted]);
 
   const inv = state.pendingInvitations.get("target-1");
   assert(inv != null);
   assert.deepEqual(inv.status, "accepted");
   assert.deepEqual(inv.invitationId, "inv-1");
 
-  const contact = state.contacts.get("target-1");
+  const contact = state.contacts.get(ParticipantId("linkedin", "target-1"));
   assert(contact != null);
   assert.deepEqual(contact.connectionDegree, "1st");
 });
@@ -346,7 +348,7 @@ test("behavior: InvitationWithdrawn marks invitation as withdrawn", () => {
     targetUserId: "target-1",
   });
 
-  const state = foldEvents([sent, withdrawn]);
+  const state = foldAccount([sent, withdrawn]);
 
   const inv = state.pendingInvitations.get("target-1");
   assert(inv != null);
@@ -425,7 +427,7 @@ test("behavior: RestrictionObserved sets restriction on browser", () => {
     retryAfter: futureDate,
   });
 
-  const state = foldEvents([event]);
+  const state = foldAccount([event]);
   const bs = state.browserStatus.get(BrowserConfigId(CONFIG_ID));
   assert(bs != null);
   assert.deepEqual(bs.restrictions.size, 1);
@@ -450,7 +452,7 @@ test("behavior: RestrictionCleared removes restriction", () => {
     restrictionType: "weekly_invites_exhausted",
   });
 
-  const state = foldEvents([observed, cleared]);
+  const state = foldAccount([observed, cleared]);
   const bs = state.browserStatus.get(BrowserConfigId(CONFIG_ID));
   assert(bs != null);
   assert.deepEqual(bs.restrictions.size, 0);
@@ -568,8 +570,8 @@ test("behavior: ProfileViewed tracks contact with profileUrl", () => {
     viewerPrivacySetting: "full",
   });
 
-  const state = foldEvents([event]);
-  const contact = state.contacts.get("target-1");
+  const state = foldAccount([event]);
+  const contact = state.contacts.get(ParticipantId("linkedin", "target-1"));
   assert(contact != null);
   assert.deepEqual(contact.profileUrl, "https://linkedin.com/in/target");
   assert(contact.lastInteraction != null);
@@ -585,9 +587,9 @@ test("behavior: materializeContact returns contact with all fields", () => {
     viewerPrivacySetting: "full",
   });
 
-  const state = foldEvents([event]);
+  const state = foldAccount([event]);
 
-  const contact = state.contacts.get("target-1");
+  const contact = state.contacts.get(ParticipantId("linkedin", "target-1"));
   assert(contact != null);
   assert.deepEqual(contact.profileUrl, "https://linkedin.com/in/target");
 });
@@ -606,7 +608,7 @@ test("behavior: ConversationsSynced updates lastSyncedAt", () => {
     syncedAt,
   });
 
-  const state = foldEvents([event]);
+  const state = foldAccount([event]);
   assert.deepEqual(state.lastSyncedAt, syncedAt);
 });
 
@@ -650,6 +652,7 @@ test("behavior: MessageMutated deletes message from thread", () => {
   const state = foldEvents([anchor, reply, mutation]);
   const thread = linkedInBehavior.materializeThread(
     state,
+    testAccount.id,
     ThreadId(CanonicalId("msg-1")),
   );
   assert(thread != null);
@@ -681,6 +684,7 @@ test("behavior: MessageMutated edits message content", () => {
   const state = foldEvents([anchor, mutation]);
   const thread = linkedInBehavior.materializeThread(
     state,
+    testAccount.id,
     ThreadId(CanonicalId("msg-1")),
   );
   assert(thread != null);
@@ -712,7 +716,7 @@ test("behavior: multiple restrictions tracked independently", () => {
     }),
   ];
 
-  const state = foldEvents(events);
+  const state = foldAccount(events);
   const bs = state.browserStatus.get(BrowserConfigId(CONFIG_ID));
   assert(bs != null);
   assert.deepEqual(bs.restrictions.size, 2);
@@ -739,7 +743,7 @@ test("behavior: ConnectionStatusUnknown marks invitation as unknown", () => {
     sentAt: new Date().toISOString(),
   });
 
-  const state = foldEvents([sent, unknown]);
+  const state = foldAccount([sent, unknown]);
   const inv = state.pendingInvitations.get("target-1");
   assert(inv != null);
   assert.deepEqual(inv.status, "unknown");

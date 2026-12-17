@@ -11,11 +11,9 @@ import {
 import {
   applyGraphEvent,
   calculateUnreadCount,
-  emptyGraphState as _emptyGraphState,
   type GraphMessage,
   GraphReplySchema,
   graphNodesToMessages,
-  type GraphState as _GraphState,
   materializeThreadGraphs,
   type ThreadGraph,
 } from "@bernays/server/views";
@@ -38,7 +36,9 @@ import type { LinkedInContact } from "./contact.ts";
 import {
   type BrowserStatusState,
   type ContactState,
+  emptyAccountState,
   emptyLinkedInState,
+  type LinkedInAccountState,
   type LinkedInPluginState,
 } from "./state.ts";
 
@@ -49,7 +49,7 @@ export type { LinkedInPluginState } from "./state.ts";
 // =============================================================================
 
 const getOrCreateBrowser = (
-  state: LinkedInPluginState,
+  state: LinkedInAccountState,
   configId: string,
 ): BrowserStatusState => {
   let bs = state.browserStatus.get(configId);
@@ -61,15 +61,15 @@ const getOrCreateBrowser = (
 };
 
 const getOrCreateContact = (
-  state: LinkedInPluginState,
+  state: LinkedInAccountState,
   id: string,
 ): ContactState => {
-  let c = state.contacts.get(id);
+  const memberId = id.replace(/^linkedin:/, "");
+  const key = ParticipantId("linkedin", memberId);
+  let c = state.contacts.get(key);
   if (!c) {
-    // Extract memberId from participant ID string "linkedin:ABC123"
-    const memberId = id.includes(":") ? id.split(":").slice(1).join(":") : id;
     c = { memberId };
-    state.contacts.set(id, c);
+    state.contacts.set(key, c);
   }
   return c;
 };
@@ -116,7 +116,15 @@ const countWeeklyInvites = (
 // Apply Event — single event reducer (mutates state in place)
 // =============================================================================
 
-const applyEvent = (state: LinkedInPluginState, event: LinkedInEvent): void => {
+const applyEvent = (platform: LinkedInPluginState, event: LinkedInEvent): void => {
+  // Ownerless historical events cannot safely be assigned to any account.
+  if (!event.accountId) return;
+  let state = platform.accounts.get(event.accountId);
+  if (!state) {
+    state = emptyAccountState();
+    platform.accounts.set(event.accountId, state);
+  }
+
   // Always delegate to graph (handles anchor/reply/mutation events)
   applyGraphEvent(state.graph, event);
 
@@ -174,11 +182,10 @@ const applyEvent = (state: LinkedInPluginState, event: LinkedInEvent): void => {
         if (!c.lastInteraction || event.timestamp > c.lastInteraction) {
           c.lastInteraction = event.timestamp;
         }
-        // If the sender is NOT us, mark as replied
-        // (We can't know who "us" is here — that's handled in materializeContact
-        //  by checking hasReplied based on the account's participantId)
-        c.hasReplied = true;
-        c.lastReplyAt = event.timestamp;
+        if (event.senderId !== event.accountId) {
+          c.hasReplied = true;
+          c.lastReplyAt = event.timestamp;
+        }
       }
       break;
     }
@@ -213,7 +220,7 @@ const applyEvent = (state: LinkedInPluginState, event: LinkedInEvent): void => {
           eventId: event.eventId,
           timestamp: event.timestamp,
           canonicalId: sentCanonicalId,
-          senderId: "",
+          senderId: event.accountId,
           predecessorId: lastNodeId,
           content: event.content,
         });
@@ -337,9 +344,10 @@ const applyEvent = (state: LinkedInPluginState, event: LinkedInEvent): void => {
 // =============================================================================
 
 const materializeInbox = (
-  state: LinkedInPluginState,
+  platform: LinkedInPluginState,
   participantId: ParticipantIdType<"linkedin">,
 ): LinkedInInbox => {
+  const state = platform.accounts.get(participantId) ?? emptyAccountState();
   const threads = materializeThreadGraphs<
     LinkedInScope,
     GraphMessage,
@@ -382,14 +390,17 @@ const materializeInbox = (
     byThreadId,
     pendingInvitations: pendingCount,
     weeklyInvitesRemaining,
-    syncedAt: state.lastSyncedAt ?? new Date().toISOString(),
+    syncedAt: state.lastSyncedAt,
   };
 };
 
 const materializeThread = (
-  state: LinkedInPluginState,
+  platform: LinkedInPluginState,
+  viewerId: ParticipantIdType<"linkedin">,
   threadId: ThreadId,
 ): LinkedInThread | undefined => {
+  const state = platform.accounts.get(viewerId);
+  if (!state) return undefined;
   const threads = materializeThreadGraphs<
     LinkedInScope,
     GraphMessage,
@@ -412,16 +423,15 @@ const materializeThread = (
 
   if (!thread) return undefined;
 
-  // Use empty participant as fallback; the platform service passes the real one
-  const participantId = ParticipantId("linkedin", "");
-  return toLinkedInThread(thread, participantId);
+  return toLinkedInThread(thread, viewerId);
 };
 
 const materializeBrowsers = (
-  state: LinkedInPluginState,
+  platform: LinkedInPluginState,
   account: LinkedInAccount,
   runningConfigIds: ReadonlySet<BrowserConfigId>,
 ): readonly LinkedInBrowser[] => {
+  const state = platform.accounts.get(account.id) ?? emptyAccountState();
   const now = new Date();
   const weeklyInvitesSent = countWeeklyInvites(
     state.weeklyInviteTimestamps,
@@ -475,10 +485,11 @@ const materializeBrowsers = (
 };
 
 const materializeContact = (
-  state: LinkedInPluginState,
+  platform: LinkedInPluginState,
+  viewerId: ParticipantIdType<"linkedin">,
   participantId: ParticipantIdType<"linkedin">,
 ): LinkedInContact | undefined => {
-  const c = state.contacts.get(String(participantId));
+  const c = platform.accounts.get(viewerId)?.contacts.get(participantId);
   if (!c) return undefined;
 
   // Only return if we have some useful info
@@ -516,7 +527,16 @@ const materializeContact = (
 // Behavior Export
 // =============================================================================
 
-export const linkedInBehavior: PlatformBehavior<
+export const linkedInBehavior = {
+  scope: LINKEDIN_SCOPE,
+  identity: "linkedin",
+  emptyState: emptyLinkedInState,
+  applyEvent,
+  materializeInbox,
+  materializeThread,
+  materializeBrowsers,
+  materializeContact,
+} satisfies PlatformBehavior<
   LinkedInScope,
   "linkedin",
   LinkedInEvent,
@@ -527,13 +547,4 @@ export const linkedInBehavior: PlatformBehavior<
   LinkedInBrowser,
   LinkedInContact,
   LinkedInPluginState
-> = {
-  scope: LINKEDIN_SCOPE,
-  identity: "linkedin",
-  emptyState: emptyLinkedInState,
-  applyEvent,
-  materializeInbox,
-  materializeThread,
-  materializeBrowsers,
-  materializeContact,
-};
+>;

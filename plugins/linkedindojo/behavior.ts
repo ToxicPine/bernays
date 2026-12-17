@@ -3,7 +3,6 @@
 
 import {
   type BrowserConfigId,
-  ParticipantId,
   type ParticipantId as ParticipantIdType,
   ParticipantIdFromString,
   type ThreadId,
@@ -49,6 +48,10 @@ type LinkedInIdentity = typeof LINKEDIN_IDENTITY;
 // =============================================================================
 
 export interface LinkedInDojoPluginState {
+  readonly accounts: Map<ParticipantIdType<LinkedInIdentity>, DojoAccountState>;
+}
+
+interface DojoAccountState {
   graph: GraphState;
   browserStatus: Map<string, {
     authStatus: LinkedInAuthStatus;
@@ -60,7 +63,6 @@ export interface LinkedInDojoPluginState {
     hasReplied?: boolean;
     lastReplyAt?: string;
   }>;
-  authParticipantId?: ParticipantIdType<LinkedInIdentity>;
 }
 
 // =============================================================================
@@ -118,15 +120,19 @@ export const linkedInDojoBehavior: PlatformBehavior<
   identity: LINKEDIN_IDENTITY,
 
   emptyState: (): LinkedInDojoPluginState => ({
-    graph: emptyGraphState(),
-    browserStatus: new Map(),
-    contacts: new Map(),
+    accounts: new Map(),
   }),
 
   applyEvent: (
-    state: LinkedInDojoPluginState,
+    platform: LinkedInDojoPluginState,
     event: LinkedInDojoEvent,
   ): void => {
+    if (!event.accountId) return;
+    let state = platform.accounts.get(event.accountId);
+    if (!state) {
+      state = { graph: emptyGraphState(), browserStatus: new Map(), contacts: new Map() };
+      platform.accounts.set(event.accountId, state);
+    }
     applyGraphEvent(state.graph, event);
 
     switch (event.type) {
@@ -143,7 +149,6 @@ export const linkedInDojoBehavior: PlatformBehavior<
         } else {
           bs.challengeType = undefined;
         }
-        state.authParticipantId = event.participantId;
         break;
       }
 
@@ -215,14 +220,14 @@ export const linkedInDojoBehavior: PlatformBehavior<
   },
 
   materializeInbox: (
-    state: LinkedInDojoPluginState,
+    platform: LinkedInDojoPluginState,
     participantId: ParticipantIdType<LinkedInIdentity>,
   ): LinkedInInbox => {
     const threads = materializeThreadGraphs<
       LinkedInDojoScope,
       GraphMessage,
       LinkedInAnchor
-    >(LINKEDIN_DOJO_SCOPE, state.graph);
+    >(LINKEDIN_DOJO_SCOPE, platform.accounts.get(participantId)?.graph ?? emptyGraphState());
 
     const byThreadId: Record<string, LinkedInIndexMeta> = {};
     for (const thread of threads.values()) {
@@ -242,16 +247,18 @@ export const linkedInDojoBehavior: PlatformBehavior<
 
     return {
       byThreadId,
-      syncedAt: new Date().toISOString(),
       pendingInvitations: 0,
       weeklyInvitesRemaining: 100,
     };
   },
 
   materializeThread: (
-    state: LinkedInDojoPluginState,
+    platform: LinkedInDojoPluginState,
+    viewerId: ParticipantIdType<LinkedInIdentity>,
     threadId: ThreadId,
   ): LinkedInThread | undefined => {
+    const state = platform.accounts.get(viewerId);
+    if (!state) return undefined;
     const threads = materializeThreadGraphs<
       LinkedInDojoScope,
       GraphMessage,
@@ -260,22 +267,21 @@ export const linkedInDojoBehavior: PlatformBehavior<
     const thread = threads.get(threadId);
     if (!thread) return undefined;
 
-    const participantId = state.authParticipantId ??
-      ParticipantId(LINKEDIN_IDENTITY, "");
-    return toLinkedInThread(thread, participantId);
+    return toLinkedInThread(thread, viewerId);
   },
 
   materializeBrowsers: (
-    state: LinkedInDojoPluginState,
+    platform: LinkedInDojoPluginState,
     account: LinkedInAccount,
     runningConfigIds: ReadonlySet<BrowserConfigId>,
   ): readonly LinkedInBrowser[] => {
+    const state = platform.accounts.get(account.id);
     const effectiveRunningIds = runningConfigIds.size > 0
       ? runningConfigIds
       : new Set(account.browserBindings.map((b) => b.configId));
 
     return account.browserBindings.map((binding): LinkedInBrowser => {
-      const bs = state.browserStatus.get(binding.configId);
+      const bs = state?.browserStatus.get(binding.configId);
       const authStatus = bs?.authStatus ?? "unknown";
 
       const restrictions: Record<string, string> = {};
@@ -319,10 +325,11 @@ export const linkedInDojoBehavior: PlatformBehavior<
   },
 
   materializeContact: (
-    state: LinkedInDojoPluginState,
+    platform: LinkedInDojoPluginState,
+    viewerId: ParticipantIdType<LinkedInIdentity>,
     participantId: ParticipantIdType<LinkedInIdentity>,
   ): LinkedInContact | undefined => {
-    const contact = state.contacts.get(participantId);
+    const contact = platform.accounts.get(viewerId)?.contacts.get(participantId);
     if (!contact) return undefined;
 
     return {

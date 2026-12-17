@@ -100,6 +100,7 @@ export const messageBoardBehavior: PlatformBehavior<
 
   materializeThread: (
     state: MessageBoardPluginState,
+    _viewerId: ParticipantId<"messageboard">,
     threadId: ThreadId,
   ): MessageBoardThread | undefined => {
     const threads = materializeThreadGraphs<

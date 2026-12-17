@@ -121,18 +121,13 @@ export const makePlatformService = <
     const stateRef = yield* Ref.make(state);
 
     // 2. Subscribe: background fiber folds new events into state
-    const lastTimestamp = events.length > 0
-      ? events[events.length - 1].timestamp
-      : undefined;
-
-    yield* projection.subscribe(lastTimestamp).pipe(
+    yield* projection.subscribe(events.at(-1)?.eventId).pipe(
       Stream.runForEach((chunk) =>
         Ref.update(stateRef, (s) => {
           for (const event of chunk) behavior.applyEvent(s, event);
           return s;
         })
       ),
-      // Subscribe before the layer can publish its first event.
       Effect.forkScoped({ startImmediately: true }),
     );
 
@@ -164,7 +159,7 @@ export const makePlatformService = <
 
       thread: (threadId) =>
         Effect.map(Ref.get(stateRef), (s) =>
-          Option.fromNullishOr(behavior.materializeThread(s, threadId))),
+          Option.fromNullishOr(behavior.materializeThread(s, account.id, threadId))),
 
       browsers: Effect.gen(function* () {
         const s = yield* Ref.get(stateRef);
@@ -175,7 +170,7 @@ export const makePlatformService = <
       contact: (participantId) =>
         Effect.map(Ref.get(stateRef), (s) =>
           Option.fromNullishOr(
-            behavior.materializeContact?.(s, participantId),
+            behavior.materializeContact?.(s, account.id, participantId),
           )),
 
       actions,

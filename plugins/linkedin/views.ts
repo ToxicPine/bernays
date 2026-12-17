@@ -31,5 +31,5 @@ export interface LinkedInIndexMeta {
 export interface LinkedInInbox extends BaseInboxView<LinkedInIndexMeta> {
   readonly pendingInvitations: number;
   readonly weeklyInvitesRemaining: number;
-  readonly syncedAt: string;
+  readonly syncedAt?: string;
 }
