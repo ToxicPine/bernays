@@ -66,6 +66,8 @@ const getOrCreateContact = (state: LinkedInAccountState, id: string): ContactSta
 type MessageEvent = Extract<LinkedInEvent, { threadId: ThreadId }>;
 
 const applyMessage = (platform: LinkedInPluginState, event: MessageEvent): void => {
+  // A send receipt has no stable message identity. Only observations create nodes.
+  if (event.type === "MessageSent") return;
   const { graph, conversations } = platform;
   const id = event.threadId;
   let conversation = conversations.get(id);
@@ -100,28 +102,11 @@ const applyMessage = (platform: LinkedInPluginState, event: MessageEvent): void 
     conversation.roots.add(event.canonicalId);
   }
 
-  let message;
-  if (event.type === "MessageSent") {
-    if (!conversation.last || !conversation.anchor.participants.includes(event.accountId)) return;
-    message = {
-      ...event,
-      kind: "reply" as const,
-      predecessorId: conversation.last,
-      senderId: event.accountId,
-      threadId: id,
-    };
-  } else {
-    message = event;
-  }
-  addGraphMessage(graph, message);
-  const last = conversation.last && graph.nodes.get(conversation.last);
-  if (!last || last.message.timestamp <= message.timestamp) {
-    conversation.last = message.canonicalId;
-  }
-  if (message.kind === "reply") {
+  addGraphMessage(graph, event);
+  if (event.kind === "reply") {
     const replies = conversation.lastReplyAt;
-    if ((replies.get(message.senderId) ?? "") < message.timestamp) {
-      replies.set(message.senderId, message.timestamp);
+    if ((replies.get(event.senderId) ?? "") < event.timestamp) {
+      replies.set(event.senderId, event.timestamp);
     }
   }
 };

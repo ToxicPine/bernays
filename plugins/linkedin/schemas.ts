@@ -149,13 +149,12 @@ export type LinkedInMessageObserved = z.infer<
 >;
 
 /**
- * Consequence of the sockpuppet sending a message.
+ * Action receipt. Only sync knows the message URN needed for graph identity.
  */
 export const LinkedInMessageSentSchema = CorrelationMetadataSchema.extend({
   scope: linkedInScopeSchema,
   type: z.literal("MessageSent"),
   threadId: z.string().transform(ThreadId),
-  canonicalId: z.string().transform(CanonicalId),
   content: z.string(),
 });
 

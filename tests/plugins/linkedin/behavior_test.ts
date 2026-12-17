@@ -842,3 +842,68 @@ test("behavior: full flow produces correct inbox", () => {
   assert.deepEqual(browsers[0].authStatus, "authenticated");
   assert.deepEqual(browsers[0].isRunning, true);
 });
+
+const chat = ThreadId("group");
+const alice = testAccount.id;
+const bob = ParticipantId("linkedin", "other-user");
+const carol = ParticipantId("linkedin", "third-user");
+const anchor = () => parse({
+  ...rawBase(), type: "AnchorMessageObserved", threadId: chat,
+  canonicalId: "root", senderId: bob, content: "Hi",
+  anchor: { conversationId: chat, participants: [alice, bob] },
+});
+
+test("membership controls history, direct lookup and contacts across replay", () => {
+  const first = anchor();
+  const stale = parse({
+    ...rawBase(), type: "ConversationParticipantsObserved",
+    threadId: chat, participants: [alice, bob],
+  });
+  const current = parse({
+    ...rawBase(), type: "ConversationParticipantsObserved",
+    threadId: chat, participants: [alice, carol],
+  });
+  const reply = parse({
+    ...rawBase(), type: "MessageObserved", threadId: chat,
+    canonicalId: "reply", predecessorId: "root", senderId: alice, content: "Hey",
+  });
+  const initial = foldEvents([first]);
+  assert(linkedInBehavior.materializeThread(initial, bob, chat));
+  assert.equal(linkedInBehavior.materializeThread(initial, carol, chat), undefined);
+
+  const state = foldEvents([first, current, stale, anchor(), reply]);
+  assert.equal(linkedInBehavior.materializeThread(state, bob, chat), undefined);
+  assert.equal(linkedInBehavior.materializeInbox(state, bob).byThreadId[chat], undefined);
+  assert.equal(linkedInBehavior.materializeContact(state, bob, alice), undefined);
+  const thread = linkedInBehavior.materializeThread(state, carol, chat);
+  assert.deepEqual(thread?.messages.map((m) => m.content), ["Hi", "Hey"]);
+  assert.equal(linkedInBehavior.materializeThread(state, alice, chat)?.unreadCount, 0);
+  assert.equal(thread?.unreadCount, 2);
+  const recent = linkedInBehavior.materializeThread(state, carol, chat, reply.timestamp);
+  assert.deepEqual(recent?.messages.map((m) => m.content), ["Hey"]);
+});
+
+test("a send receipt and repeated observations produce one message per native ID", () => {
+  const first = anchor();
+  const receipt = parse({
+    ...rawBase(), type: "MessageSent", threadId: chat, content: "Hello",
+  });
+  const observed = (canonicalId: string) => parse({
+    ...rawBase(), type: "MessageObserved", threadId: chat, senderId: alice,
+    canonicalId, predecessorId: "root", content: "Hello",
+  });
+  const echo = observed("native-1");
+  for (const pair of [[receipt, echo], [echo, receipt]]) {
+    const state = foldEvents([first, ...pair, observed("native-1"), observed("native-2")]);
+    const thread = linkedInBehavior.materializeThread(state, alice, chat);
+    assert.deepEqual(thread?.messages.map((m) => m.id), ["root", "native-1", "native-2"]);
+  }
+});
+
+test("an invitation only reduces the sender's allowance", () => {
+  const state = foldEvents([parse({
+    ...rawBase(), type: "ConnectionRequestSent", targetUserId: THIRD_ID,
+  })]);
+  assert.equal(linkedInBehavior.materializeInbox(state, alice).weeklyInvitesRemaining, 99);
+  assert.equal(linkedInBehavior.materializeInbox(state, bob).weeklyInvitesRemaining, 100);
+});

@@ -51,7 +51,6 @@ export interface Conversation {
   membershipObservedAt?: string;
   // Different sync windows can start at different messages in the same conversation.
   roots: Set<CanonicalId>;
-  last?: CanonicalId;
   lastReplyAt: Map<ParticipantId, string>;
 }
 
