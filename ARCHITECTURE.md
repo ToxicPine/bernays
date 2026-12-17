@@ -92,6 +92,8 @@ the new message.
 Sockpuppets must account for that delay when deciding what to do next. Use the
 successful action result and record the decision in the journal, as above.
 Never resend solely because the message is missing from a subsequent read.
+If an action returns `linkedin:record_action`, LinkedIn already completed the
+action but writing its receipt failed. Verify the outcome before retrying.
 If a decision depends on the updated thread, check again later.
 
 ---

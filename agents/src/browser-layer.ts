@@ -6,7 +6,15 @@ import type { BrowserConfigId } from "@bernays/server/core";
 export const workerBrowserLayer = (create: () => BrowserPoolService) =>
   Layer.effect(BrowserPool, Effect.gen(function* () {
     const pool = create();
-    const lock = yield* Semaphore.make(1);
+    const locks = new Map<BrowserConfigId, Semaphore.Semaphore>();
+    const lockFor = (id: BrowserConfigId) => {
+      let lock = locks.get(id);
+      if (!lock) {
+        lock = Semaphore.makeUnsafe(1);
+        locks.set(id, lock);
+      }
+      return lock;
+    };
     const owned = new Set<BrowserConfigId>();
     yield* Effect.addFinalizer(() => Effect.forEach(
       owned,
@@ -15,7 +23,7 @@ export const workerBrowserLayer = (create: () => BrowserPoolService) =>
       )),
       { discard: true },
     ));
-    const session = (id: BrowserConfigId) => lock.withPermit(
+    const session = (id: BrowserConfigId) => lockFor(id).withPermit(
       Effect.gen(function* () {
         if (yield* pool.isRunning(id)) return yield* pool.getSession(id);
         return yield* pool.launch(id).pipe(
