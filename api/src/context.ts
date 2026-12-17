@@ -46,7 +46,7 @@ export const bindPlatform = <P extends PlatformTypes>(
       Effect.gen(function* () {
         const account = yield* get(id);
         if (Option.isNone(account)) return;
-        const views = yield* state.views(account.value, since);
+        const views = state.views(account.value, since);
         return {
           inbox: views.inbox,
           thread: views.thread,
