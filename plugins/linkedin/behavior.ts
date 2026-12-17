@@ -15,12 +15,7 @@ import {
 } from "@bernays/server/views";
 import type { PlatformBehavior } from "@bernays/server/platforms";
 
-import type {
-  LinkedInAnchor,
-  LinkedInEvent,
-  LinkedInScope,
-} from "./schemas.ts";
-import { LINKEDIN_SCOPE } from "./schemas.ts";
+import type { LinkedInEvent } from "./schemas.ts";
 import type {
   LinkedInInbox,
   LinkedInIndexMeta,

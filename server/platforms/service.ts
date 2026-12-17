@@ -28,17 +28,16 @@ const makePlatformState = <P extends PlatformTypes>(
     const apply = (state: P["state"], events: readonly P["event"][]) => {
       for (const event of events) behavior.applyEvent(state, event);
     };
-    const replay = (since?: string) =>
-      Effect.gen(function* () {
-        const state = behavior.emptyState();
-        const events = yield* projection.query(since);
-        apply(state, events);
-        return { state, after: events.at(-1)?.eventId };
-      });
+    const replay = Effect.gen(function* () {
+      const state = behavior.emptyState();
+      const events = yield* projection.query();
+      apply(state, events);
+      return { state, after: events.at(-1)?.eventId };
+    });
 
-    let live: Effect.Success<ReturnType<typeof replay>> | undefined = yield* replay();
+    let live: Effect.Success<typeof replay> | undefined = yield* replay;
     yield* Effect.gen(function* () {
-      const current = live ??= yield* replay();
+      const current = live ??= yield* replay;
       yield* projection.subscribe(current.after).pipe(
         Stream.runForEach((events) => Effect.sync(() => apply(current.state, events))),
       );
@@ -57,6 +56,11 @@ const makePlatformState = <P extends PlatformTypes>(
       Effect.forkScoped({ startImmediately: true }),
     );
 
+    const state = () => {
+      if (!live) throw new Error(`Rebuilding ${scope} state`);
+      return live.state;
+    };
+
     return {
       scope,
       submit: injector.submit,
@@ -64,25 +68,14 @@ const makePlatformState = <P extends PlatformTypes>(
         scope,
         append: (event) => Effect.asVoid(injector.submit({ ...event, accountId: account.id })),
       }),
-      views: (account: P["account"], since?: string) =>
-        Effect.gen(function* () {
-          // A time-filtered HTTP read is an isolated historical fold.
-          const snapshot = since ? yield* replay(since) : undefined;
-          const state = () => {
-            const current = snapshot ?? live;
-            if (!current) throw new Error(`Rebuilding ${scope} state`);
-            return current.state;
-          };
-          return {
-            inbox: () => behavior.materializeInbox(state(), account.id),
-            thread: (id: ThreadId) =>
-              behavior.materializeThread(state(), account.id, id),
-            browsers: (running: ReadonlySet<BrowserConfigId>) =>
-              behavior.materializeBrowsers(state(), account, running),
-            contact: (id: P["account"]["id"]) =>
-              behavior.materializeContact?.(state(), account.id, id),
-          };
-        }),
+      views: (account: P["account"], since?: string) => ({
+        inbox: () => behavior.materializeInbox(state(), account.id, since),
+        thread: (id: ThreadId) => behavior.materializeThread(state(), account.id, id, since),
+        browsers: (running: ReadonlySet<BrowserConfigId>) =>
+          behavior.materializeBrowsers(state(), account, running),
+        contact: (id: P["account"]["id"]) =>
+          behavior.materializeContact?.(state(), account.id, id),
+      }),
     };
   });
 

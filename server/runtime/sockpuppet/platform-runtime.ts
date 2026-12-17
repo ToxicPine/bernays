@@ -28,7 +28,7 @@ export const makePlatformLayer = <Id, P extends PlatformTypes, Actions, R = neve
     const { scope, identity } = platform;
     const pool = yield* BrowserPool;
     const state = yield* platform.State;
-    const views = yield* state.views(account);
+    const views = state.views(account);
     const deps = { account, pool, injector: state.injectorFor(account) };
 
     if (config.sync) yield* Effect.forkScoped(config.sync(deps));
