@@ -907,3 +907,22 @@ test("an invitation only reduces the sender's allowance", () => {
   assert.equal(linkedInBehavior.materializeInbox(state, alice).weeklyInvitesRemaining, 99);
   assert.equal(linkedInBehavior.materializeInbox(state, bob).weeklyInvitesRemaining, 100);
 });
+
+test("thread and contact reads are pure across interleaved viewers", () => {
+  const state = foldEvents([anchor(), parse({
+    ...rawBase(), type: "MessageObserved", threadId: chat,
+    canonicalId: "reply", predecessorId: "root", senderId: alice, content: "Hey",
+  })]);
+  const before = structuredClone(state);
+  const read = (viewer: typeof alice) => ({
+    thread: linkedInBehavior.materializeThread(state, viewer, chat),
+    contact: linkedInBehavior.materializeContact(state, viewer, alice),
+  });
+  const first = read(bob);
+  assert.equal(first.thread?.unreadCount, 1);
+  assert.equal(first.contact?.hasReplied, true);
+  assert.deepEqual(read(carol), { thread: undefined, contact: undefined });
+  assert.equal(read(alice).thread?.unreadCount, 0);
+  assert.deepEqual(read(bob), first);
+  assert.deepEqual(state, before);
+});
