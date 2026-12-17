@@ -372,12 +372,23 @@ const observeInbox = async (
     return { threadCount: 0 };
   }
 
+  return recordInbox(response.elements, account, memberships, injection, seenMessages);
+};
+
+/** Persist one fetched page. A partial cycle must not advance the sync timestamp. */
+export const recordInbox = async (
+  conversations: readonly VoyagerConversation[],
+  account: LinkedInAccount,
+  memberships: Map<string, string>,
+  injection: AccountInjector<LinkedInEvent>,
+  seenMessages: Set<string>,
+): Promise<{ threadCount: number }> => {
   const selfId = account.id;
   let threadCount = 0;
-
-  for (const conversation of response.elements) {
+  const failures: unknown[] = [];
+  const recordConversation = async (conversation: VoyagerConversation) => {
     const conversationId = extractConversationId(conversation.entityUrn);
-    if (!conversationId) continue;
+    if (!conversationId) return;
 
     threadCount++;
 
@@ -445,9 +456,10 @@ const observeInbox = async (
       const fromProfile = msgEvent.from
         ?.["com.linkedin.voyager.messaging.MessagingMember"]?.miniProfile;
       const senderMemberId = extractMemberId(fromProfile?.entityUrn);
-      const senderId = senderMemberId
-        ? `linkedin:${senderMemberId}`
-        : String(selfId);
+      // An incomplete observation must not claim a sender for every viewer.
+      // Leave it unseen so a subsequent window can supply the missing identity.
+      if (!senderMemberId) continue;
+      const senderId = ParticipantId("linkedin", senderMemberId);
 
       // Extract content
       const msgContent = msgEvent.eventContent
@@ -497,6 +509,17 @@ const observeInbox = async (
       lastCanonicalId = canonicalId;
       isFirstInThread = false;
     }
+  };
+
+  for (const conversation of conversations) {
+    try {
+      await recordConversation(conversation);
+    } catch (error) {
+      failures.push(error);
+    }
+  }
+  if (failures.length) {
+    throw new AggregateError(failures, `Failed to record ${failures.length} conversation(s)`);
   }
 
   // Emit ConversationsSynced
