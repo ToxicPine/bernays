@@ -1,6 +1,6 @@
-import { Context, Effect, Layer, type Option, Stream } from "effect";
+import { Context, Effect, Layer, type Option, Schedule, Stream } from "effect";
 import type { BrowserConfigId, ThreadId } from "$/core/branded.ts";
-import { makeInjector, makeProjection } from "$/projections/mod.ts";
+import { type AccountInjector, makeInjector, makeProjection } from "$/projections/mod.ts";
 import { EventStoreTag } from "$/store/mod.ts";
 import type { PlatformDefinition, PlatformTypes } from "./mod.ts";
 
@@ -23,6 +23,7 @@ const makePlatformState = <P extends PlatformTypes>(
 ) =>
   Effect.gen(function* () {
     const store = yield* EventStoreTag;
+    const injector = makeInjector(store, scope, eventSchema);
     const projection = makeProjection(store, scope, eventSchema);
     const apply = (state: P["state"], events: readonly P["event"][]) => {
       for (const event of events) behavior.applyEvent(state, event);
@@ -35,28 +36,51 @@ const makePlatformState = <P extends PlatformTypes>(
         return { state, after: events.at(-1)?.eventId };
       });
 
-    const live = yield* replay();
-    yield* projection.subscribe(live.after).pipe(
-      Stream.runForEach((events) => Effect.sync(() => apply(live.state, events))),
+    let live: Effect.Success<ReturnType<typeof replay>> | undefined = yield* replay();
+    yield* Effect.gen(function* () {
+      const current = live ??= yield* replay();
+      yield* projection.subscribe(current.after).pipe(
+        Stream.runForEach((events) => Effect.sync(() => apply(current.state, events))),
+      );
+      return yield* Effect.die(new Error("Platform subscription ended"));
+    }).pipe(
+      Effect.sandbox,
+      Effect.tapError((cause) => {
+        // A reducer may have partially mutated the graph. Never serve or resume it.
+        live = undefined;
+        return Effect.logError("Rebuilding platform state", { scope }, cause);
+      }),
+      Effect.retry(Schedule.min([
+        Schedule.exponential("1 second"),
+        Schedule.spaced("1 minute"),
+      ])),
       Effect.forkScoped({ startImmediately: true }),
     );
 
     return {
       scope,
-      injectorFor: (account: P["account"]) =>
-        makeInjector(store, scope, eventSchema, account.id),
+      submit: injector.submit,
+      injectorFor: (account: P["account"]): AccountInjector<P["event"]> => ({
+        scope,
+        append: (event) => Effect.asVoid(injector.submit({ ...event, accountId: account.id })),
+      }),
       views: (account: P["account"], since?: string) =>
         Effect.gen(function* () {
           // A time-filtered HTTP read is an isolated historical fold.
-          const { state } = since ? yield* replay(since) : live;
+          const snapshot = since ? yield* replay(since) : undefined;
+          const state = () => {
+            const current = snapshot ?? live;
+            if (!current) throw new Error(`Rebuilding ${scope} state`);
+            return current.state;
+          };
           return {
-            inbox: () => behavior.materializeInbox(state, account.id),
+            inbox: () => behavior.materializeInbox(state(), account.id),
             thread: (id: ThreadId) =>
-              behavior.materializeThread(state, account.id, id),
+              behavior.materializeThread(state(), account.id, id),
             browsers: (running: ReadonlySet<BrowserConfigId>) =>
-              behavior.materializeBrowsers(state, account, running),
+              behavior.materializeBrowsers(state(), account, running),
             contact: (id: P["account"]["id"]) =>
-              behavior.materializeContact?.(state, account.id, id),
+              behavior.materializeContact?.(state(), account.id, id),
           };
         }),
     };

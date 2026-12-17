@@ -22,7 +22,7 @@ import {
 } from "@bernays/server/core";
 import { hash } from "@bernays/server/core";
 import type { PlatformDependencies } from "@bernays/server/runtime";
-import type { Injector } from "@bernays/server/projections";
+import type { AccountInjector } from "@bernays/server/projections";
 import type { LinkedInAccount } from "./account.ts";
 import {
   LinkedInAnchorMessageObservedSchema,
@@ -274,7 +274,7 @@ const voyagerFetch = async <T>(
 const observeAuth = async (
   ctx: LinkedInCdpContext,
   configId: string,
-  injection: Injector<LinkedInEvent>,
+  injection: AccountInjector<LinkedInEvent>,
 ): Promise<"authenticated" | "expired" | "challenged"> => {
   const url = ctx.page.url();
 
@@ -359,7 +359,7 @@ const observeInbox = async (
   ctx: LinkedInCdpContext,
   account: LinkedInAccount,
   memberships: Map<string, string>,
-  injection: Injector<LinkedInEvent>,
+  injection: AccountInjector<LinkedInEvent>,
   seenMessages: Set<string>,
 ): Promise<{ threadCount: number }> => {
   const response = await voyagerFetch<VoyagerConversationsResponse>(
