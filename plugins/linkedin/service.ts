@@ -5,8 +5,7 @@
 // context to emit events. The Injector is provided by makePlatformLayer.
 
 import { Context, Effect } from "effect";
-import { CanonicalId, type ThreadId } from "@bernays/server/core";
-import { hash } from "@bernays/server/core";
+import type { ThreadId } from "@bernays/server/core";
 import type { BrowserPoolService, CdpSession } from "@bernays/server/browsers";
 import {
   type ExecuteError,
@@ -442,21 +441,10 @@ export const makeLinkedInActions = (
           },
         );
 
-        // Emit MessageSent event
-        const canonicalId = yield* Effect.promise(() =>
-          hash(
-            "linkedin",
-            String(threadId),
-            content,
-            new Date().toISOString(),
-          ).then(CanonicalId)
-        );
-
         yield* injector.append(LinkedInMessageSentSchema.parse({
           scope: "linkedin",
           type: "MessageSent",
           threadId,
-          canonicalId,
           content,
         }));
 
