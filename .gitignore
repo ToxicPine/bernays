@@ -20,8 +20,12 @@ Thumbs.db
 # event store
 *.events.json
 
-# cloned skills cache
-.agents/
+# Keep cloned skills local except for the two project skills
+.agents/*
+!.agents/skills/
+.agents/skills/*
+!.agents/skills/agent-browser/
+!.agents/skills/derive-client/
 
 # environment
 .env

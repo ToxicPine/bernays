@@ -1,5 +1,5 @@
 // plugins/linkedin/contact.ts
-// LinkedIn contact view — full fields per LINKEDIN_TESTING.md
+// LinkedIn contact view — full fields
 
 import type { BaseContact } from "@bernays/server/views";
 

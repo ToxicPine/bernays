@@ -67,7 +67,7 @@ const readJsonFile = (path: string): Record<string, unknown> => {
         `Required file not found: ${path}\n` +
           (path === COOKIES_FILE
             ? "Run: bun tests/scripts/linkedin-auth.ts"
-            : "Create it with your test account values — see LINKEDIN_TESTING.md"),
+            : "Create it with your test account values — see LinkedInTestParamsSchema"),
       );
     }
     throw err;

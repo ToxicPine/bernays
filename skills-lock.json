@@ -1,0 +1,20 @@
+{
+  "skills": {
+    "agent-browser": {
+      "commit": "6ae27c024db71c8a597b78c4591a2c1d5e635e72",
+      "computedHash": "a0dfac7503f69bcf529b2660fc79964064c4f179eb65695904ddc45fc0d99d20",
+      "skillPath": "skills/agent-browser/SKILL.md",
+      "source": "vercel-labs/agent-browser",
+      "sourceType": "github"
+    },
+    "derive-client": {
+      "commit": "6ae27c024db71c8a597b78c4591a2c1d5e635e72",
+      "computedHash": "fdff417c7cc035ac0118f005a41eb9c0ecf03768aebd56cc29598e51827f60f8",
+      "ref": "main",
+      "skillPath": "skill-data/derive-client/SKILL.md",
+      "source": "vercel-labs/agent-browser",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
