@@ -84,7 +84,15 @@ const myBot = Effect.gen(function* () {
 });
 ```
 
-Everything else exists to make this possible.
+**Platform views are eventually consistent.** Actions return without waiting
+for the background projection to update the views. For example, after LinkedIn's
+`sendMessage` succeeds, an immediate read of `platform.thread` can still omit
+the new message.
+
+Sockpuppets must account for that delay when deciding what to do next. Use the
+successful action result and record the decision in the journal, as above.
+Never resend solely because the message is missing from a subsequent read.
+If a decision depends on the updated thread, check again later.
 
 ---
 
@@ -158,7 +166,7 @@ This enables:
 
 - **Restartability**: Rebuild state by replaying events from the store
 - **Auditability**: Complete history of everything that happened
-- **Consistency**: Single source of truth, no sync issues
+- **Eventual consistency**: Views follow the same log but can lag behind writes
 - **Swappable backend**: The EventStore boundary hides whether the stream is
   backed by a PubSub, a poll loop, or a native change stream
 
@@ -1474,8 +1482,8 @@ from the projection.
 
 ### Usage in Sockpuppets
 
-Sockpuppets use the platform-specific tag for type-safe access. Views are
-already current — the sockpuppet just reads them:
+Sockpuppets use the platform-specific tag for type-safe access. Reading a view
+returns the latest state the projection has applied.
 
 ```typescript
 const linkedInBot = Effect.gen(function* () {
@@ -1570,10 +1578,9 @@ O(1) instead of O(N).
 
 ## Layer 5: Sockpuppet
 
-The human-like agent. Sees only Platform, Journal, and Briefing. Views are
-already current — the background sync fiber keeps them populated. The sockpuppet
-reads state and acts, like a human looking at their screen and deciding what to
-do.
+The sockpuppet sees only Platform, Journal, and Briefing. The platform updates
+views in the background. The sockpuppet uses those views and its journal to
+decide what to do.
 
 ```typescript
 const linkedInBot = Effect.gen(function* () {
