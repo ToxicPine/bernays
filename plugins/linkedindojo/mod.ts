@@ -10,10 +10,13 @@ import {
   type LinkedInDojoScope,
 } from "./schemas.ts";
 import { type LinkedInAnchor, LinkedInAnchorSchema } from "./schemas.ts";
-import type { LinkedInInbox, LinkedInThread } from "../linkedin/views.ts";
-import type { LinkedInAccount } from "../linkedin/account.ts";
-import type { LinkedInBrowser } from "../linkedin/browser.ts";
-import type { LinkedInContact } from "../linkedin/contact.ts";
+import type {
+  LinkedInAccount,
+  LinkedInBrowser,
+  LinkedInContact,
+  LinkedInInbox,
+  LinkedInThread,
+} from "./views.ts";
 import {
   linkedInDojoBehavior,
   type LinkedInDojoPluginState,
@@ -75,9 +78,11 @@ export {
   type LinkedInDojoPluginState,
 } from "./behavior.ts";
 
-// Re-export types from LinkedIn plugin for convenience
 export type { LinkedInAnchor } from "./schemas.ts";
-export type { LinkedInAccount } from "../linkedin/account.ts";
-export type { LinkedInBrowser } from "../linkedin/browser.ts";
-export type { LinkedInContact } from "../linkedin/contact.ts";
-export type { LinkedInInbox, LinkedInThread } from "../linkedin/views.ts";
+export type {
+  LinkedInAccount,
+  LinkedInBrowser,
+  LinkedInContact,
+  LinkedInInbox,
+  LinkedInThread,
+} from "./views.ts";
